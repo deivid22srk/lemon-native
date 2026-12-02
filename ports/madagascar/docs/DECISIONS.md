@@ -9,11 +9,17 @@ Status possíveis: `proposto`, `em medição`, `decidido`, `revisitar`.
 
 - **Contexto:** `Game.exe` importa apenas `d3d8.dll!Direct3DCreate8`.
 - **Opções:** (a) wrapper próprio D3D8→D3D9/Vulkan; (b) DXVK com backend d3d8 nativo
-  (ex-`d8vk`, hoje suportado no DXVK); (c) Wine+DXVK (fora do escopo — não é nativo).
-- **Decisão:** usar **DXVK/dxvk-native com suporte D3D8**. Não escrever wrapper próprio
-  salvo se o DXVK falhar nos jogos específicos.
-- **Status:** `em medição` (spike de build aarch64 do dxvk-native, §6.7-4).
-- **Evidência:** `objdump -x Game.exe` → único entry de render = `Direct3DCreate8`.
+  (ex-`d8vk`, hoje suportado no DXVK ≥ 2.4); (c) Wine+DXVK (fora do escopo — não é nativo).
+- **Decisão:** usar **DXVK/dxvk-native**. Se pinarmos o fork antigo `native-1.9.2b`
+  (só tem `libdxvk_d3d9.so`), adicionar o wrapper **d8vk** (D3D8→D3D9). Com DXVK ≥ 2.4,
+  o `libdxvk_d3d8.so` já cobre D3D8 direto.
+- **Status:** `em medição` — **DXVK cross-compilado para aarch64 com sucesso**
+  (meson+NDK r28+SDL2 cross); o fork 1.9.2b falha ao compilar nativo aarch64 por
+  intrínsecos x86 (`__builtin_ia32_aor32`) → usar o **DXVK upstream 2.x** para o alvo
+  Android. Host x86_64 compila e roda o exemplo D3D9 (ver `docs/SPIKE-RESULTS.md`).
+- **Evidência:** `objdump` = único entry de render `Direct3DCreate8`; build dxvk-native
+  `src/util/meson.build` exige `dxvk_platform` ∈ {windows, linux} → cross-file reporta
+  `system='linux'` (Android é Linux).
 
 ## D2 — Áudio: DirectSound → SDL
 

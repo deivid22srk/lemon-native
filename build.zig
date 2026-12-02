@@ -10,6 +10,8 @@ pub fn build(b: *std.Build) void {
     const runtime_mod = b.addModule("runtime", .{ .root_source_file = b.path("ports/madagascar/runtime/root.zig") });
     runtime_mod.addImport("core", core_mod);
     runtime_mod.addImport("recomp", recomp_mod);
+    const gfx_mod = b.addModule("gfx", .{ .root_source_file = b.path("ports/madagascar/gfx/root.zig") });
+    gfx_mod.addImport("core", core_mod);
 
     const is_android = target.result.os.tag == .linux and target.result.abi == .android;
 
