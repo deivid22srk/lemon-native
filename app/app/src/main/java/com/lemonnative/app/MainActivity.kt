@@ -57,8 +57,10 @@ fun App() {
                     item { Text("Lemon Native", style = MaterialTheme.typography.headlineMedium) }
                     item { Text("Ports disponíveis", style = MaterialTheme.typography.titleMedium) }
                     items(ports) { p ->
-                        Card(Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                             onClick = { selected = p }) {
+                        Card(
+                            onClick = { selected = p },
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                        ) {
                             Column(Modifier.padding(16.dp)) {
                                 Text(p.name, style = MaterialTheme.typography.titleLarge)
                                 Text("v${p.version}  •  ${p.id}")
