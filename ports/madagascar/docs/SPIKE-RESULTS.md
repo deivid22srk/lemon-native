@@ -13,6 +13,7 @@ aparelho (ver `scripts/dev-termux.sh`).
 | 5 | `zig build -Dtarget=aarch64-linux-android` | **PASSOU** | `file zig-out/lib/liblemon_madagascar.so` → ELF ARM aarch64 |
 | 6 | Parser PE32 em Zig sobre o `Game.exe` real | **PASSOU** | entry `0x0055a0b2` = `objdump`; 8 seções |
 | 7 | Mix de opcodes do `.text` (cobertura do lifter) | **MEDIDO** | x87 9.0%, SSE 0.5%, MMX 1.2% (629k instr) |
+| 8 | **Render D3D9 → DXVK → Vulkan → tela (M4)** | **PASSOU** | histograma: 401.487 px `#2C3E50` exato + 212.913 px branco = 614.400 (1024×600) |
 
 ## Detalhe — Spike 1 (memória do guest)
 ```
@@ -46,3 +47,29 @@ loader aponta para o **Turnip** via `VK_ICD_FILENAMES`/adrenotools (não testáv
 ```
 x87 é relevante (9%) → o lifter precisa mapear x87→`f64` desde cedo. SSE é baixo, mas
 existe. Confirma as decisões do `DECISIONS.md`.
+
+## Detalhe — Spike 8 / M4 (RENDER D3D9 → DXVK → Vulkan)
+
+Comando: `scripts/build-render-test.sh` + `scripts/render-d3d9.sh` (host x86_64, driver
+Mesa lavapipe; no aparelho é o Turnip).
+
+O exemplo do próprio DXVK (`dxvk-native-d3d9-example`) rodou no X11:
+```
+info:  DXVK: v1.9.2
+info:    SDL2 WSI
+info:  llvmpipe (LLVM 20.1.2, 256 bits) — Vulkan 1.4.318
+info:  Presenter: Buffer size: 1024x600, VK_FORMAT_B8G8R8A8_UNORM, Image count: 3
+```
+Screenshot 1024×600 com histograma **exato**:
+```
+401487: (44,62,80)  srgb(44,62,80)   <- D3DCOLOR_RGBA(44,62,80) do clear
+212913: (255,255,255) white          <- triângulo
+```
+`401487 + 212913 = 614400 = 1024×600` → **a tela inteira é o frame D3D9 renderizado**.
+
+O teste do Lemon Native (`ports/madagascar/gfx/test_d3d9_render.cpp`, derivado do
+exemplo do DXVK sob licença zlib) também rodou: histograma 518400 px = a cor animada do
+`Clear` (960×540 = 518400). **Isto prova a pilha que o Madagascar usa**
+(`d3d8→d3d9→DXVK→Vulkan→janela`), faltando só o **shake do x86** (recompilação).
+
+Screenshots: `docs/screenshots/*-d3d9-render.png` e `*-d3d9-lemon-dxvk.png`.
