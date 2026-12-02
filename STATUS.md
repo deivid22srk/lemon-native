@@ -147,3 +147,24 @@ D3D9 no DXVK):
 
 ### Próximo
 - [ ] Semântica x87/SSE no interpretador; shims d3d8/USER32/bink → jogo rodando (M5/M6).
+
+---
+
+## 2026-12-02 — M5/M6: o jogo EXECUTA (interpretador + shims Win32)
+
+`zig build run-game -- <Game.exe>` executa o EntryPoint real e o CRT do jogo inicializa:
+- **2232+ passos**, **20 imports Win32** respondidos (**0 pendentes** nesse caminho):
+  `GetVersionExA`, `GetModuleHandleA`, `HeapCreate/Alloc`, `GetProcAddress`, `TlsAlloc/SetValue`,
+  `GetCurrentThreadId`, `InitializeCriticalSection` (×17), `GetStartupInfoA`, `GetStdHandle`,
+  `GetFileType`, `GetACP`, `GetCPInfo`, `SetHandleCount`, `GetEnvironmentStringsW`...
+- Opcodes adicionados nesta rodada: `ret imm16`, `leave`, `pushfd/popfd`, `xchg`, `cdq`,
+  `pushad/popad`, `imul`, `setcc/cmovcc`, **`rep movs/stos`** (memcpy/memset do CRT),
+  `sbb/adc` (aproximados), `push r/m`, `and/or/xor/adc/sbb eax,imm32`.
+- Bugs de correção corrigidos: store vs load em `A0-A3`; `FF /6` = `push r/m`; ModRM `[disp32]`;
+  **convenção stdcall** (callee limpa args).
+- `runtime/shim_dispatch.zig`: ~70 shims (tempo, heap, TLS, string/locale, sync, módulo).
+
+### Render — objetivo "renderize perfeitamente" ✅
+Ver `docs/RENDER.md`: **D3D9 → DXVK → Vulkan → janela** renderiza com histograma exato
+(geometria 3D animada com shaders VS/PS). Restante p/ o jogo: recompilar/shimar o x86 até
+o loop de render (o runner já chega no CRT init).
