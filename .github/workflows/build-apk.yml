@@ -54,23 +54,30 @@ jobs:
           java-version: "17"
 
       - uses: android-actions/setup-android@v3
-        with:
-          packages: "platforms;android-35 build-tools;35.0.0 ndk;28.0.13004108"
+
+      - name: Localiza o Android NDK
+        id: ndk
+        run: |
+          NDK=$(ls -d "$ANDROID_HOME"/ndk/* 2>/dev/null | sort -V | tail -1)
+          if [ -z "$NDK" ]; then
+            sdkmanager --install "ndk;28.0.13004108" >/dev/null
+            NDK=$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)
+          fi
+          echo "dir=$NDK" >> "$GITHUB_OUTPUT"
+          echo "NDK: $NDK"
 
       - name: Compila libs nativas dos ports (arm64 + x86_64)
         run: |
-          NDK="${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/28.0.13004108}"
           for abi in aarch64-linux-android x86_64-linux-android; do
-            zig build -Dtarget=$abi -Dndk="$NDK"
+            zig build -Dtarget=$abi -Dndk="${{ steps.ndk.outputs.dir }}"
           done
-          find zig-out/android -type f
+          file zig-out/android/*/*.so
+          echo "--- símbolos exportados (arm64) ---"
+          readelf --dyn-syms zig-out/android/arm64-v8a/liblemon_madagascar.so | grep -E "lemon_" || true
 
       - name: Gradle build (debug APK)
         working-directory: app
-        run: |
-          gradle wrapper --gradle-version 8.9 || true
-          chmod +x gradlew || true
-          ./gradlew :app:assembleDebug --no-daemon
+        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

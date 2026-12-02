@@ -40,3 +40,6 @@ ports/*/docs/screenshots/*-raw*.png
 # === SO / editor ===
 .DS_Store
 *.swp
+
+# Gradle wrapper jar é versionado; dists não
+app/.gradle/

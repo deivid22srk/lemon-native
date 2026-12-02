@@ -14,9 +14,12 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
-        // Empacotamento legado: permite dlopen de .so em app storage (drivers/DXVK).
-        packaging { jniLibs { useLegacyPackaging = true } }
+        // ABI alvo: arm64 (Adreno/Turnip). x86_64 p/ emulador opcional.
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
+
+    // Empacotamento legado: permite dlopen de .so em app storage (drivers/DXVK).
+    packaging { jniLibs { useLegacyPackaging = true } }
 
     buildTypes {
         release {
@@ -29,13 +32,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
+    kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
     buildFeatures { compose = true }
 
-    // ABI alvo: arm64 (Adreno/Turnip). x86_64 p/ emulador opcional.
-    ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
-
-    // Libs nativas de port vêm do build Zig (zig-out/lib) para jniLibs/<abi>/.
+    // Libs nativas de port vêm do build Zig (zig-out/android/<abi>/) para jniLibs.
     sourceSets["main"].jniLibs.srcDirs("src/main/jniLibs", "../../zig-out/android")
 }
 
