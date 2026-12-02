@@ -107,6 +107,13 @@ pub const Lifter = struct {
 
         switch (op) {
             0x90 => { try b.ops.append(a, .nop); return 1; }, // nop (xchg eax,eax)
+            0x91...0x97 => { // xchg eax, rd
+                try b.ops.append(a, .{ .xchg = .{ .a = .eax, .b = reg32(@intCast(op - 0x90)) } });
+                return 1;
+            },
+            0x99 => { try b.ops.append(a, .cdq); return 1; }, // cdq
+            0x60 => { try b.ops.append(a, .pushad); return 1; },
+            0x61 => { try b.ops.append(a, .popad); return 1; },
             0xC3 => { try b.ops.append(a, .ret); return 1; }, // ret
             0xC2 => { return 3; }, // ret imm16 (não modelado; consome)
             0xE9 => { const rel = try self.read32(off + 1); try b.ops.append(a, .{ .jmp = self.base_va +% @as(u32, @intCast(off)) +% 5 +% rel }); return 5; },

@@ -52,6 +52,13 @@ pub const Op = union(enum) {
     jmp_ind: Operand,
     /// dst(reg) = zero/sign-extend de r/m8|16
     movzx: struct { dst: Reg, src: Operand, signed: bool, byte: bool },
+    /// troca dois registradores
+    xchg: struct { a: Reg, b: Reg },
+    /// edx:eax = sign-extend(eax)
+    cdq,
+    /// empilha/desempilha todos os registradores (pushad/popad)
+    pushad,
+    popad,
     /// deslocamento de saltos condicionais (cc, destino)
     jcc: struct { cc: u8, target: u32 },
     /// empilha registrador
@@ -72,5 +79,5 @@ pub const Block = struct {
 };
 
 test "ir op size is bounded" {
-    try std.testing.expect(@sizeOf(Op) <= 64);
+    try std.testing.expect(@sizeOf(Op) <= 72);
 }

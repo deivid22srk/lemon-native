@@ -9,8 +9,14 @@ pub const Mem = struct {
     buf: []u8,
     pub fn rd8(self: Mem, a: u32) u8 { return if (a < self.buf.len) self.buf[a] else 0; }
     pub fn wr8(self: Mem, a: u32, v: u8) void { if (a < self.buf.len) self.buf[a] = v; }
-    pub fn rd32(self: Mem, a: u32) u32 { return std.mem.readInt(u32, self.buf[a..][0..4], .little); }
-    pub fn wr32(self: Mem, a: u32, v: u32) void { std.mem.writeInt(u32, self.buf[a..][0..4], v, .little); }
+    pub fn rd32(self: Mem, a: u32) u32 {
+        if (@as(usize, a) + 4 > self.buf.len) return 0;
+        return std.mem.readInt(u32, self.buf[a..][0..4], .little);
+    }
+    pub fn wr32(self: Mem, a: u32, v: u32) void {
+        if (@as(usize, a) + 4 > self.buf.len) return;
+        std.mem.writeInt(u32, self.buf[a..][0..4], v, .little);
+    }
 };
 
 pub const Cpu = struct {
@@ -152,6 +158,20 @@ pub const Cpu = struct {
                 else
                     (if (m.signed) @bitCast(@as(i32, @as(i16, @bitCast(@as(u16, @truncate(v)))))) else (v & 0xFFFF));
                 self.setr(m.dst, r);
+            },
+            .xchg => |x| { const t = self.g(x.a); self.setr(x.a, self.g(x.b)); self.setr(x.b, t); },
+            .cdq => {
+                const sign: u32 = if ((self.regs[0] & 0x8000_0000) != 0) 0xFFFF_FFFF else 0;
+                self.regs[2] = sign;
+            },
+            .pushad => {
+                const order = [_]usize{ 0, 1, 2, 3, 4, 5, 6, 7 }; // eax..edi
+                var i: usize = 0;
+                while (i < order.len) : (i += 1) self.push(self.regs[order[i]]);
+            },
+            .popad => {
+                var i: usize = 8;
+                while (i > 0) { i -= 1; self.regs[i] = self.pop(); }
             },
         }
     }
