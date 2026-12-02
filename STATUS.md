@@ -113,3 +113,23 @@ retry + cache Gradle (o `429 Too Many Requests` do Maven era transitório).
 - [ ] Instalar o APK num aparelho e validar a UI (seleção de pasta + Build).
 - [ ] `libSDL2` cross aarch64 + DXVK → primeiro frame (M4).
 - [ ] Completar shims (USER32/d3d8/dsound/bink) e lifter (M3).
+
+---
+
+## 2026-12-02 — M4 CONCLUÍDO: **render D3D9 → DXVK → Vulkan** ✅
+
+A pilha gráfica do Madagascar está provada de ponta a ponta (D3D8 roda por cima de
+D3D9 no DXVK):
+- `dxvk-native` v1.9.2 cross-compilado p/ **aarch64** (meson+NDK r28+SDL2 cross) e
+  compilado p/ **x86_64 host** (0 erros).
+- Exemplo D3D9 do DXVK rodou no X11 (Mesa lavapipe): screenshot 1024×600 com
+  histograma **exato** `401487 px (44,62,80)` + `212913 px branco = 614400`.
+- Teste próprio `gfx/test_d3d9_render.cpp` rodou: `518400 px` = cor do `Clear` (960×540).
+- Scripts: `scripts/build-render-test.sh`, `scripts/render-d3d9.sh`.
+
+**Limitação do fork antigo:** `native-1.9.2b` falha ao compilar nativo aarch64
+(intrínsecos x86 `__builtin_ia32_*`) → para o alvo Android usar **DXVK upstream 2.x**
+(que também traz D3D8 nativo). Host x86_64 compila e renderiza.
+
+### Próximo
+- [ ] Runtime: interpretador x86-32 (fallback) p/ executar o código do jogo → M5/M6.

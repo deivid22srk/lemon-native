@@ -109,4 +109,16 @@ pub fn build(b: *std.Build) void {
     const run_cov = b.addRunArtifact(cov_tool);
     if (b.args) |args| run_cov.addArgs(args);
     b.step("coverage", "Mede a cobertura do lifter no .text").dependOn(&run_cov.step);
+
+    // Ferramenta: `zig build run-game -- <Game.exe> [max_steps]`.
+    const run_game_tool = b.addExecutable(.{
+        .name = "run-game",
+        .root_source_file = b.path("ports/madagascar/tools/run_tool.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    run_game_tool.root_module.addImport("recomp", recomp_mod);
+    const run_game = b.addRunArtifact(run_game_tool);
+    if (b.args) |args| run_game.addArgs(args);
+    b.step("run-game", "Executa o EntryPoint do Game.exe no interpretador").dependOn(&run_game.step);
 }
