@@ -5,6 +5,19 @@ const std = @import("std");
 
 pub const Reg = enum(u8) { eax, ecx, edx, ebx, esp, ebp, esi, edi, eip, eflags };
 
+/// Operando de memória do guest: [base + index*scale + disp].
+pub const Mem = struct { base: ?Reg = null, index: ?Reg = null, scale: u2 = 0, disp: i32 = 0 };
+
+/// Operando genérico (registrador, imediato ou memória).
+pub const Operand = union(enum) {
+    reg: Reg,
+    imm: u32,
+    mem: Mem,
+};
+
+/// Operações binárias (dst = dst OP src), com flags semânticas depois.
+pub const BinKind = enum(u8) { add, sub, and_, or_, xor, cmp, mov, test_, lea };
+
 pub const Op = union(enum) {
     /// reg = imm
     set: struct { dst: Reg, imm: u32 },
@@ -18,6 +31,10 @@ pub const Op = union(enum) {
     shl_imm: struct { dst: Reg, imm: u8 },
     /// compara (define flags) — usado por cmp reg,imm
     cmp_imm: struct { a: Reg, imm: u32 },
+    /// dst = dst (OP) src, forma geral com operandos
+    bin: struct { kind: BinKind, dst: Operand, src: Operand },
+    /// inc/dec de um operando
+    incdec: struct { dst: Operand, is_inc: bool },
     /// não faz nada
     nop,
     /// jmp relativo (destino absoluto do guest)
@@ -46,5 +63,5 @@ pub const Block = struct {
 };
 
 test "ir op size is bounded" {
-    try std.testing.expect(@sizeOf(Op) <= 16);
+    try std.testing.expect(@sizeOf(Op) <= 48);
 }
