@@ -1,0 +1,80 @@
+name: build-apk
+
+on:
+  push:
+    paths:
+      - "app/**"
+      - "core/**"
+      - "ports/**"
+      - "build.zig"
+      - "build.zig.zon"
+      - ".github/workflows/build-apk.yml"
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  # Matriz por port: mudar ports/madagascar/ não recompila outros ports.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      ports: ${{ steps.set.outputs.ports }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: set
+        run: |
+          # Descobre ports com port.toml (cada um é uma entrada da matriz).
+          PORTS=$(ls -d ports/*/ 2>/dev/null | xargs -n1 basename | grep -v '^_' | paste -sd, -)
+          echo "ports=[\"${PORTS//,/\",\"}\"]" >> "$GITHUB_OUTPUT"
+
+  build-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.13.0
+      - name: Testes do core
+        run: zig build test
+      - name: Build host (x86_64)
+        run: zig build
+
+  build-apk:
+    runs-on: ubuntu-latest
+    needs: changes
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.13.0
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-35 build-tools;35.0.0 ndk;28.0.13004108"
+
+      - name: Compila libs nativas dos ports (arm64 + x86_64)
+        run: |
+          NDK="${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/28.0.13004108}"
+          for abi in aarch64-linux-android x86_64-linux-android; do
+            zig build -Dtarget=$abi -Dndk="$NDK"
+          done
+          find zig-out/android -type f
+
+      - name: Gradle build (debug APK)
+        working-directory: app
+        run: |
+          gradle wrapper --gradle-version 8.9 || true
+          chmod +x gradlew || true
+          ./gradlew :app:assembleDebug --no-daemon
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: lemon-native-debug-apk
+          path: app/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error

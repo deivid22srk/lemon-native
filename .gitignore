@@ -1,0 +1,42 @@
+# === Arquivos de jogo (NUNCA commitar) ===
+Madagascar_Win_Files_EN/
+*.exe
+*.dll
+*.stream
+*.rws
+*.bnx
+*.uha
+*.ico
+!ports/_template/**/*.dll
+/Testea/
+
+# === Builds e caches ===
+build/
+zig-out/
+.zig-cache/
+zig-cache/
+app/build/
+app/.gradle/
+.gradle/
+local.properties
+**/cache/
+files/ports/*/build/
+files/ports/*/cache/
+files/ports/*/saves/
+files/ports/*/logs/
+
+# === Logs e screenshots grandes do usuário ===
+*.log
+!ports/*/docs/**/*.log
+ports/*/docs/screenshots/*-raw*.png
+
+# === Segredos ===
+.env
+*.token
+*token*.txt
+.zsh_history
+.bash_history
+
+# === SO / editor ===
+.DS_Store
+*.swp

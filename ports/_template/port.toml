@@ -1,0 +1,37 @@
+# Manifesto de port (TEMPLATE).
+# Copie esta pasta para ports/<id>/ e ajuste. NÃO edite outros ports para
+# adicionar um port novo. Ver AGENTS.md.
+
+[port]
+id            = "TEMPLATE"
+name          = "TEMPLATE"
+version       = "0.0.0"
+entry_exe     = "Game.exe"
+native_lib    = "liblemon_TEMPLATE.so"
+process       = ":port_TEMPLATE"
+main_activity = "com.lemonnative.port.TEMPLATE.MainActivity"
+
+[target]
+guest_arch = "x86"
+guest_bits = 32
+host_arch  = "aarch64"
+api        = "d3d9"          # d3d8 | d3d9 | opengl | other
+
+[requirements]
+vulkan     = "1.1"
+min_ram_mb = 1024
+gl_es      = 3
+
+[[expected_files]]
+path   = "Game.exe"
+size   = 0
+sha256 = ""
+
+[build]
+stages = ["import", "analyze", "lift", "compile", "link", "verify"]
+cache_key_inputs = ["Game.exe", "toolchain_version"]
+
+[gfx]
+backend      = "dxvk-native"
+shader_cache = "files/ports/TEMPLATE/cache/dxvk"
+driver       = "turnip"

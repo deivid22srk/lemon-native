@@ -1,0 +1,57 @@
+# STATUS — diário de progresso
+
+Atualizar a cada marco. Formato: data, o que foi feito, evidência, próximo passo.
+
+---
+
+## 2026-12-02 — M0 (parcial) + esqueleto M1
+
+### ⚠️ Correção de premissa de ambiente
+O briefing dizia "você está no Termux, dentro do celular do usuário". **Não é o caso
+neste ambiente**: o agente roda em **GitHub Codespaces — Ubuntu 24.04, x86_64, 4 vCPU,
+15 GB RAM, sem GPU**. Segue um Codespace, com `sudo`, rede e ~107 GB em `/tmp`.
+Consequências:
+- **Termux:X11 / Turnip / Adreno não existem aqui** — não dá para testar o
+  driver Vulkan do celular nesta máquina.
+- Dá para fazer **todo o desenvolvimento de CPU** (PE, lifter, memória, executabilidade)
+  em x86_64, e testar **integração gráfica** com **Mesa lavapipe** (Vulkan em CPU) +
+  **Xvfb**.
+- O teste final em Adreno/Turnip precisa rodar no Termux do aparelho (scripts prontos).
+
+### Ambiente (verificado)
+| Item | Resultado |
+|---|---|
+| OS | Ubuntu 24.04.4, x86_64 |
+| Zig | instalado `/opt/zig/zig` **0.13.0** |
+| GitHub CLI | autenticado como `deivid22srk` |
+| Vulkan | loader presente; **Mesa instalado** (lavapipe em CPU p/ testes) |
+| X11 | Xvfb + imagemagick + scrot instalados |
+| NDK/Android SDK | **não instalados** (usados no CI) |
+| Disco | ~107 GB livres em `/tmp` |
+
+### Reconhecimento do jogo (M0)
+- Jogo localizado: `/workspaces/Testea/Madagascar_Win_Files_EN/Game Files`.
+- Identificado: **Madagascar (PC 2005, Activision/Beenox), PE32 i386, Direct3D 8,
+  RenderWare, DirectSound + Bink Video, DirectInput8**.
+- Sem empacotador/proteção de mídia detectado.
+- Hashes de `Game.exe`, `binkw32.dll`, `Launcher.exe` registrados no `port.toml`.
+- Resultado completo em `ports/madagascar/PORT.md`.
+
+### Fatos a esclarecer com o usuário
+- A cópia vem de `oldgamesdownload.com` (rip "VACE"). Ver aviso de segurança enviado.
+
+### Feito
+- [x] Estrutura do repo (seção 4 do briefing): `app/`, `core/`, `ports/<id>/`,
+      `third_party/`, `scripts/`, `.github/workflows/`.
+- [x] `core/api/port.zig` — ABI v1 (validate/build/launch/clean).
+- [x] `core/zig/*` — log, hash, jobqueue, vmem (reserva 4 GB), zip.
+- [x] `ports/madagascar/{port.toml,PORT.md,port.zig,docs/DECISIONS.md}`.
+- [x] `ports/_template/`.
+- [x] `build.zig` → `zig build` gera `zig-out/lib/liblemon_madagascar.so` (verde).
+- [x] `zig build test` (verde).
+
+### Próximo
+- [ ] Spikes 6.7 (medições) — em andamento.
+- [ ] Repositório GitHub `lemon-native` + primeiro push.
+- [ ] Workflow `build-apk.yml` verde + APK.
+- [ ] App Kotlin/Compose (seleção de pasta + fila de build).
