@@ -1,0 +1,16 @@
+--- a/src/util/util_bit.h
++++ b/src/util/util_bit.h
+@@
++#include <cstdint>
+--- a/src/util/util_flags.h
++++ b/src/util/util_flags.h
+@@
++#include <cstdint>
+--- a/src/util/thread.h
++++ b/src/util/thread.h
+@@
++#include <cstdint>
+--- a/src/util/util_vector.h
++++ b/src/util/util_vector.h
+@@
++#include <cstdint>
