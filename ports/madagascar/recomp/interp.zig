@@ -87,6 +87,7 @@ pub const Cpu = struct {
             .test_ => blk: { const r = a & b; self.cf = false; self.of = false; self.setFlagsArith(r); break :blk r; },
             .mov => b,
             .lea => b, // efetivo já calculado em readOp? não: lea usa endereço
+            .imul => blk: { const r = a *% b; self.of = (b != 0 and (r / b) != a); self.cf = self.of; self.setFlagsArith(r); break :blk r; },
         };
     }
 
@@ -146,10 +147,15 @@ pub const Cpu = struct {
             .jmp => |t| self.eip = t,
             .call => |t| { self.push(self.eip); self.eip = t; },
             .ret => self.eip = self.pop(),
+            .ret_n => |n| { self.eip = self.pop(); self.regs[4] +%= n; },
+            .leave => { self.regs[4] = self.regs[5]; self.regs[5] = self.pop(); },
+            .pushfd => { const f: u32 = (if (self.cf) @as(u32, 1) else 0) | (if (self.zf) @as(u32, 0x40) else 0) | (if (self.sf) @as(u32, 0x80) else 0); self.push(f | 0x202); },
+            .popfd => { const f = self.pop(); self.cf = (f & 1) != 0; self.zf = (f & 0x40) != 0; self.sf = (f & 0x80) != 0; },
             .jcc => |s| { if (self.cond(s.cc)) self.eip = s.target; },
             .push_reg => |r| self.push(self.g(r)),
             .pop_reg => |r| self.setr(r, self.pop()),
             .push_imm => |v| self.push(v),
+            .push_op => |o| self.push(self.readOp(o)),
             .call_ind => |o| { self.push(self.eip); self.eip = self.readOp(o); },
             .jmp_ind => |o| self.eip = self.readOp(o),
             .movzx => |m| {
@@ -184,6 +190,25 @@ pub const Cpu = struct {
             },
             .cmov => |c| {
                 if (self.cond(c.cc)) self.setr(c.dst, self.readOp(c.src));
+            },
+            .rep_movs => |dword| {
+                var n = self.regs[1];
+                const step: u32 = if (dword) 4 else 1;
+                while (n != 0) : (n -= 1) {
+                    if (dword) self.mem.wr32(self.regs[7], self.mem.rd32(self.regs[6])) else self.mem.wr8(self.regs[7], self.mem.rd8(self.regs[6]));
+                    self.regs[6] +%= step;
+                    self.regs[7] +%= step;
+                }
+                self.regs[1] = 0;
+            },
+            .rep_stos => |dword| {
+                var n = self.regs[1];
+                const step: u32 = if (dword) 4 else 1;
+                while (n != 0) : (n -= 1) {
+                    if (dword) self.mem.wr32(self.regs[7], self.regs[0]) else self.mem.wr8(self.regs[7], @truncate(self.regs[0]));
+                    self.regs[7] +%= step;
+                }
+                self.regs[1] = 0;
             },
         }
     }

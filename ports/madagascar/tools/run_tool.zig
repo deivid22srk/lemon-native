@@ -138,7 +138,7 @@ pub fn main() !void {
             std.debug.print("DEBUG call_ind: disp=0x{x} eff=0x{x} valor=0x{x}\n", .{ @as(u32, @bitCast(m.disp)), cpu.eff_addr_pub(m), cpu.mem.rd32(cpu.eff_addr_pub(m)) });
         }
         for (blk.ops.items) |op| cpu.exec(op);
-        if (steps < 60) {
+        if (steps < 8 or (steps > 178 and steps < 215)) {
             std.debug.print("  [{d:>3}] 0x{x:0>8} op=0x{x:0>2} => eip=0x{x:0>8} eax={x}\n", .{ steps, base +% @as(u32, @intCast(was_rva)), code[was_rva], cpu.eip, cpu.regs[0] });
         }
     }

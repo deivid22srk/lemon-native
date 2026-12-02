@@ -34,10 +34,15 @@ pub const Emitter = struct {
                 .jmp => |t| try self.w.writer(a).print("    return @jmp(0x{x:0>8});\n", .{t}),
                 .call => |t| try self.w.writer(a).print("    _call(0x{x:0>8});\n", .{t}),
                 .ret => try self.w.appendSlice(a, "    return;\n"),
+                .ret_n => |n| try self.w.writer(a).print("    return _ret_n({d});\n", .{n}),
+                .leave => try self.w.appendSlice(a, "    _leave();\n"),
+                .pushfd => try self.w.appendSlice(a, "    _pushfd();\n"),
+                .popfd => try self.w.appendSlice(a, "    _popfd();\n"),
                 .jcc => |s| try self.w.writer(a).print("    if (_cc({d})) return @jmp(0x{x:0>8});\n", .{ s.cc, s.target }),
                 .push_reg => |r| try self.w.writer(a).print("    _push(regs[{s}]);\n", .{regName(r)}),
                 .pop_reg => |r| try self.w.writer(a).print("    regs[{s}] = _pop();\n", .{regName(r)}),
                 .push_imm => |v| try self.w.writer(a).print("    _push(0x{x:0>8});\n", .{v}),
+                .push_op => try self.w.appendSlice(a, "    _push_op();\n"),
                 .call_ind => try self.w.appendSlice(a, "    _call_ind();\n"),
                 .jmp_ind => try self.w.appendSlice(a, "    return _jmp_ind();\n"),
                 .movzx => |m| try self.w.writer(a).print("    regs[{s}] = _extend({d}, {d});\n", .{ regName(m.dst), @intFromBool(m.signed), @intFromBool(m.byte) }),
@@ -47,6 +52,8 @@ pub const Emitter = struct {
                 .popad => try self.w.appendSlice(a, "    _popad();\n"),
                 .setcc => |s| try self.w.writer(a).print("    _setcc({d});\n", .{s.cc}),
                 .cmov => |c| try self.w.writer(a).print("    if (_cc({d})) regs[{s}] = _src();\n", .{ c.cc, regName(c.dst) }),
+                .rep_movs => |d| try self.w.writer(a).print("    _rep_movs({d});\n", .{@intFromBool(d)}),
+                .rep_stos => |d| try self.w.writer(a).print("    _rep_stos({d});\n", .{@intFromBool(d)}),
             }
         }
         try self.w.appendSlice(a, "}\n");

@@ -57,6 +57,12 @@ fn argCount(f: []const u8) u8 {
         .{ "CreateSemaphoreA", 4 }, .{ "ReleaseSemaphore", 3 }, .{ "GetSystemInfo", 1 },
         .{ "GetSystemDirectoryW", 2 }, .{ "FormatMessageA", 7 }, .{ "GetOEMCP", 0 },
         .{ "GlobalAlloc", 2 }, .{ "GlobalFree", 1 }, .{ "LocalAlloc", 2 }, .{ "LocalFree", 1 },
+        .{ "GetStdHandle", 1 }, .{ "GetFileType", 1 }, .{ "GetEnvironmentStringsA", 0 },
+        .{ "FreeEnvironmentStringsW", 1 }, .{ "GetFullPathNameA", 4 }, .{ "GetTempPathA", 2 },
+        .{ "SetEndOfFile", 1 }, .{ "SetFileAttributesA", 2 }, .{ "DeleteFileA", 1 }, .{ "CreateDirectoryA", 2 },
+        .{ "RemoveDirectoryA", 1 }, .{ "MoveFileA", 2 }, .{ "FindFirstFileA", 2 }, .{ "FindNextFileA", 2 },
+        .{ "FindClose", 1 }, .{ "GetFileSizeEx", 2 }, .{ "SetFileTime", 4 }, .{ "GetFileTime", 4 },
+        .{ "GetSystemTimeAsFileTime", 1 }, .{ "GetLocalTime", 1 }, .{ "GetDateFormatA", 6 }, .{ "GetTimeFormatA", 6 },
     };
     inline for (tbl) |e| {
         if (std.mem.eql(u8, f, e[0])) return e[1];
@@ -130,6 +136,8 @@ pub fn call(name: []const u8, cpu: *Cpu) Result {
     if (eq(f, "WideCharToMultiByte") or eq(f, "MultiByteToWideChar")) return r(0, args);
     if (eq(f, "GetEnvironmentStrings") or eq(f, "GetEnvironmentStringsW")) return r(bump(4), args);
 
+    if (eq(f, "GetStdHandle")) return r(0x0B, args); // pseudo-handle (stdout)
+    if (eq(f, "GetFileType")) return r(2, args); // FILE_TYPE_CHAR
     if (eq(f, "LoadLibraryA") or eq(f, "GetModuleHandleW")) return r(0x00400000, args);
     if (eq(f, "GetProcAddress")) return r(0, args); // NULL: usa o fallback do CRT
     if (eq(f, "FreeLibrary")) return r(1, args);

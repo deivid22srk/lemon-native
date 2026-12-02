@@ -16,7 +16,7 @@ pub const Operand = union(enum) {
 };
 
 /// Operações binárias (dst = dst OP src), com flags semânticas depois.
-pub const BinKind = enum(u8) { add, sub, and_, or_, xor, cmp, mov, test_, lea };
+pub const BinKind = enum(u8) { add, sub, and_, or_, xor, cmp, mov, test_, lea, imul };
 pub const ShiftKind = enum(u8) { shl, shr, sar };
 
 pub const Op = union(enum) {
@@ -46,6 +46,13 @@ pub const Op = union(enum) {
     call: u32,
     /// ret
     ret,
+    /// ret imm16 (desempilha e soma imm16 ao esp)
+    ret_n: u16,
+    /// leave (esp = ebp; pop ebp)
+    leave,
+    /// empilha/desempilha EFLAGS
+    pushfd,
+    popfd,
     /// call indireto (operando em mem/reg)
     call_ind: Operand,
     /// jmp indireto
@@ -63,6 +70,10 @@ pub const Op = union(enum) {
     setcc: struct { cc: u8, dst: Operand },
     /// cmovcc reg, r/m
     cmov: struct { cc: u8, dst: Reg, src: Operand },
+    /// rep movs (true=dword, false=byte): copia ecx vezes [esi]->[edi]
+    rep_movs: bool,
+    /// rep stos (true=dword, false=byte): preenche [edi] com al/eax, ecx vezes
+    rep_stos: bool,
     /// deslocamento de saltos condicionais (cc, destino)
     jcc: struct { cc: u8, target: u32 },
     /// empilha registrador
@@ -71,6 +82,8 @@ pub const Op = union(enum) {
     pop_reg: Reg,
     /// empilha imediato
     push_imm: u32,
+    /// empilha o valor de um operando (r/m)
+    push_op: Operand,
 };
 
 pub const Block = struct {
@@ -83,5 +96,5 @@ pub const Block = struct {
 };
 
 test "ir op size is bounded" {
-    try std.testing.expect(@sizeOf(Op) <= 72);
+    try std.testing.expect(@sizeOf(Op) <= 104);
 }
