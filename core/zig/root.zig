@@ -8,6 +8,7 @@ pub const hash = @import("hash.zig");
 pub const jobqueue = @import("jobqueue.zig");
 pub const vmem = @import("vmem.zig");
 pub const zip = @import("zip.zig");
+pub const cache = @import("cache.zig");
 
 test {
     std.testing.refAllDecls(@This());
