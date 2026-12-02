@@ -7,6 +7,9 @@ pub fn build(b: *std.Build) void {
     const api_mod = b.addModule("api", .{ .root_source_file = b.path("core/api/port.zig") });
     const core_mod = b.addModule("core", .{ .root_source_file = b.path("core/zig/root.zig") });
     const recomp_mod = b.addModule("recomp", .{ .root_source_file = b.path("ports/madagascar/recomp/root.zig") });
+    const runtime_mod = b.addModule("runtime", .{ .root_source_file = b.path("ports/madagascar/runtime/root.zig") });
+    runtime_mod.addImport("core", core_mod);
+    runtime_mod.addImport("recomp", recomp_mod);
 
     const is_android = target.result.os.tag == .linux and target.result.abi == .android;
 
@@ -59,9 +62,14 @@ pub fn build(b: *std.Build) void {
     const run_core_tests = b.addRunArtifact(core_tests);
     const recomp_tests = b.addTest(.{ .root_source_file = b.path("ports/madagascar/recomp/root.zig"), .target = target, .optimize = optimize });
     const run_recomp_tests = b.addRunArtifact(recomp_tests);
+    const runtime_tests = b.addTest(.{ .root_source_file = b.path("ports/madagascar/runtime/root.zig"), .target = target, .optimize = optimize });
+    runtime_tests.root_module.addImport("core", core_mod);
+    runtime_tests.root_module.addImport("recomp", recomp_mod);
+    const run_runtime_tests = b.addRunArtifact(runtime_tests);
     const test_step = b.step("test", "Roda os testes do core e do recomp");
     test_step.dependOn(&run_core_tests.step);
     test_step.dependOn(&run_recomp_tests.step);
+    test_step.dependOn(&run_runtime_tests.step);
 
     // Ferramenta de dev: `zig build lift -- <Game.exe>` roda PE→lift→emit_zig.
     const lift_tool = b.addExecutable(.{
