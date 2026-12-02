@@ -133,3 +133,17 @@ D3D9 no DXVK):
 
 ### Próximo
 - [ ] Runtime: interpretador x86-32 (fallback) p/ executar o código do jogo → M5/M6.
+
+---
+
+## 2026-12-02 — M3 avançando: cobertura do lifter **96.8%**
+
+- `zig build coverage -- <Game.exe>` mede bytes cobertos a partir do entry.
+- Evolução: 28.0% → 80.7% (ModRM/SIB) → 93.9% (x87 size + shifts) → **96.8%**.
+- O que resta é majoritariamente `0xCC` (INT3/padding entre funções — parar é correto)
+  e SSE/x87 semânticos (FPU modelada depois; hoje só o tamanho é decodificado).
+- Interpretador (`recomp/interp.zig`) executa o **EntryPoint real** do jogo
+  (`zig build run-game -- <Game.exe>`): 27 passos até `f7`, EAX=0x94 = `mov edi,0x94`.
+
+### Próximo
+- [ ] Semântica x87/SSE no interpretador; shims d3d8/USER32/bink → jogo rodando (M5/M6).
