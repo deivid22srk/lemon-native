@@ -53,16 +53,19 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - uses: android-actions/setup-android@v3
+      - name: Instala NDK/SDK do Android
+        run: |
+          SDKMGR="$(command -v sdkmanager || ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)"
+          echo "sdkmanager: $SDKMGR"
+          yes | "$SDKMGR" --licenses >/dev/null 2>&1 || true
+          "$SDKMGR" --install "platforms;android-35" "build-tools;35.0.0" "ndk;28.0.13004108"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.0.13004108" >> "$GITHUB_ENV"
 
       - name: Localiza o Android NDK
         id: ndk
         run: |
-          NDK=$(ls -d "$ANDROID_HOME"/ndk/* 2>/dev/null | sort -V | tail -1)
-          if [ -z "$NDK" ]; then
-            sdkmanager --install "ndk;28.0.13004108" >/dev/null
-            NDK=$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)
-          fi
+          NDK="$ANDROID_NDK_HOME"
+          [ -d "$NDK" ] || NDK=$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)
           echo "dir=$NDK" >> "$GITHUB_OUTPUT"
           echo "NDK: $NDK"
 
