@@ -43,15 +43,21 @@ Consequências:
 ### Feito
 - [x] Estrutura do repo (seção 4 do briefing): `app/`, `core/`, `ports/<id>/`,
       `third_party/`, `scripts/`, `.github/workflows/`.
-- [x] `core/api/port.zig` — ABI v1 (validate/build/launch/clean).
+- [x] `core/api/port.zig` — ABI v1 (validate/build/launch/clean) + jniDispatch.
 - [x] `core/zig/*` — log, hash, jobqueue, vmem (reserva 4 GB), zip.
 - [x] `ports/madagascar/{port.toml,PORT.md,port.zig,docs/DECISIONS.md}`.
 - [x] `ports/_template/`.
 - [x] `build.zig` → `zig build` gera `zig-out/lib/liblemon_madagascar.so` (verde).
 - [x] `zig build test` (verde).
+- [x] **M2 (parte):** parser PE32 em Zig (`ports/madagascar/recomp/pe.zig`), validado
+      sobre o `Game.exe` real — entry `0x0055a0b2` idêntico ao `objdump`.
+- [x] **Spikes §6.7:** 1 (memória 4 GB + W^X), 2 (dlopen), 3 (SDL2+Vulkan+X11),
+      5 (cross-compile ARM64), 6 (parser PE), 7 (mix de opcodes) — resultados em
+      `ports/madagascar/docs/SPIKE-RESULTS.md`.
+- [x] CI `build-apk.yml` (matriz por port) — `build-core` verde.
+- [x] Repositório publicado: https://github.com/deivid22srk/lemon-native
 
 ### Próximo
-- [ ] Spikes 6.7 (medições) — em andamento.
-- [ ] Repositório GitHub `lemon-native` + primeiro push.
-- [ ] Workflow `build-apk.yml` verde + APK.
-- [ ] App Kotlin/Compose (seleção de pasta + fila de build).
+- [ ] Fechar `build-apk` verde e baixar o APK.
+- [ ] `libSDL2` cross aarch64 + build do DXVK (spike 4) → M4.
+- [ ] Runtime Win32 (shims) + lifter x86→IR (M3).
