@@ -47,6 +47,7 @@ pub const Cpu = struct {
         if (m.index) |i| a +%= self.g(i) << @intCast(m.scale);
         return a;
     }
+    pub fn eff_addr_pub(self: *Cpu, m: ir.Mem) u32 { return self.eff_addr(m); }
     fn readOp(self: *Cpu, o: ir.Operand) u32 {
         return switch (o) {
             .reg => |r| self.g(r),
@@ -172,6 +173,17 @@ pub const Cpu = struct {
             .popad => {
                 var i: usize = 8;
                 while (i > 0) { i -= 1; self.regs[i] = self.pop(); }
+            },
+            .setcc => |s| {
+                const v: u32 = if (self.cond(s.cc)) 1 else 0;
+                switch (s.dst) {
+                    .reg => |r| self.setr(r, v),
+                    .mem => |m| self.mem.wr8(self.eff_addr(m), @intCast(v)),
+                    .imm => {},
+                }
+            },
+            .cmov => |c| {
+                if (self.cond(c.cc)) self.setr(c.dst, self.readOp(c.src));
             },
         }
     }

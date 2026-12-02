@@ -66,6 +66,7 @@ pub const Lifter = struct {
         if (m == 0 and (rm == 5 or (rm == 4 and base == null))) {
             disp = try self.readDisp32(pos);
             pos += 4;
+            base = null; // [disp32] absoluto: sem base
         } else if (m == 1) {
             disp = try self.readDisp8(pos);
             pos += 1;
@@ -229,6 +230,18 @@ pub const Lifter = struct {
                     const signed = (b2 == 0xBE or b2 == 0xBF);
                     const byte = (b2 == 0xB6 or b2 == 0xBE);
                     try b.ops.append(a, .{ .movzx = .{ .dst = reg32(md.reg_field), .src = md.rm, .signed = signed, .byte = byte } });
+                    return 2 + md.size;
+                }
+                // setcc r/m8 (0F 90..9F)
+                if (b2 >= 0x90 and b2 <= 0x9F) {
+                    const md = try self.decodeModRM(off + 2);
+                    try b.ops.append(a, .{ .setcc = .{ .cc = b2 - 0x90, .dst = md.rm } });
+                    return 2 + md.size;
+                }
+                // cmovcc reg, r/m (0F 40..4F)
+                if (b2 >= 0x40 and b2 <= 0x4F) {
+                    const md = try self.decodeModRM(off + 2);
+                    try b.ops.append(a, .{ .cmov = .{ .cc = b2 - 0x40, .dst = reg32(md.reg_field), .src = md.rm } });
                     return 2 + md.size;
                 }
                 return error.Unsupported;

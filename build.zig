@@ -10,6 +10,7 @@ pub fn build(b: *std.Build) void {
     const runtime_mod = b.addModule("runtime", .{ .root_source_file = b.path("ports/madagascar/runtime/root.zig") });
     runtime_mod.addImport("core", core_mod);
     runtime_mod.addImport("recomp", recomp_mod);
+    runtime_mod.addImport("api", api_mod);
     const gfx_mod = b.addModule("gfx", .{ .root_source_file = b.path("ports/madagascar/gfx/root.zig") });
     gfx_mod.addImport("core", core_mod);
 
@@ -118,6 +119,7 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
     run_game_tool.root_module.addImport("recomp", recomp_mod);
+    run_game_tool.root_module.addImport("runtime", runtime_mod);
     const run_game = b.addRunArtifact(run_game_tool);
     if (b.args) |args| run_game.addArgs(args);
     b.step("run-game", "Executa o EntryPoint do Game.exe no interpretador").dependOn(&run_game.step);

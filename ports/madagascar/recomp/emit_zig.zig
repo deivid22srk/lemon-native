@@ -45,6 +45,8 @@ pub const Emitter = struct {
                 .cdq => try self.w.appendSlice(a, "    _cdq();\n"),
                 .pushad => try self.w.appendSlice(a, "    _pushad();\n"),
                 .popad => try self.w.appendSlice(a, "    _popad();\n"),
+                .setcc => |s| try self.w.writer(a).print("    _setcc({d});\n", .{s.cc}),
+                .cmov => |c| try self.w.writer(a).print("    if (_cc({d})) regs[{s}] = _src();\n", .{ c.cc, regName(c.dst) }),
             }
         }
         try self.w.appendSlice(a, "}\n");

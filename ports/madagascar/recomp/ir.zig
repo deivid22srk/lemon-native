@@ -59,6 +59,10 @@ pub const Op = union(enum) {
     /// empilha/desempilha todos os registradores (pushad/popad)
     pushad,
     popad,
+    /// setcc r/m8 (condição → 0/1)
+    setcc: struct { cc: u8, dst: Operand },
+    /// cmovcc reg, r/m
+    cmov: struct { cc: u8, dst: Reg, src: Operand },
     /// deslocamento de saltos condicionais (cc, destino)
     jcc: struct { cc: u8, target: u32 },
     /// empilha registrador

@@ -7,9 +7,10 @@
 //! — é assim que se descobre a sequência de chamadas do jogo e o que falta shimar.
 const std = @import("std");
 const recomp = @import("recomp");
+const runtime = @import("runtime");
 
-const IMAGE_SIZE: usize = 0x0300_0000; // 48 MiB (imagem + shims + pilha)
-const SHIM_BASE: u32 = 0x0200_0000;    // região dos stubs de import
+const IMAGE_SIZE: usize = 0x0800_0000; // 128 MiB (imagem + heap + shims + pilha)
+const SHIM_BASE: u32 = 0x0600_0000;    // região dos stubs de import
 const SHIM_SLOT: u32 = 16;
 
 const Import = struct { iat_va: u32, dll: []const u8, name: []const u8, ordinal: ?u16 };
@@ -63,8 +64,11 @@ pub fn main() !void {
         const slot_va = SHIM_BASE + @as(u32, @intCast(i)) * SHIM_SLOT;
         const iat_addr = p.image_base + imp.iat_va;
         std.mem.writeInt(u32, mem[iat_addr..][0..4], slot_va, .little);
+        if (i < 3) std.debug.print("IAT[{d}] {s}!{s} @0x{x:0>8} = 0x{x:0>8}\n", .{ i, imp.dll, imp.name, iat_addr, slot_va });
     }
     std.debug.print("imports resolvidos: {d} stubs em 0x{x}\n", .{ imports.items.len, SHIM_BASE });
+    // checagem específica: IAT de GetCommandLineA (chamada em 0x5ca068)
+    std.debug.print("verif [0x5ca068] = 0x{x:0>8}\n", .{std.mem.readInt(u32, mem[0x5ca068..][0..4], .little)});
 
     var lf = recomp.lift_x86.Lifter{ .code = code, .base_va = base };
     var cpu = recomp.interp.Cpu{ .eip = p.image_base + p.entry_point, .mem = .{ .buf = mem } };
@@ -73,25 +77,41 @@ pub fn main() !void {
 
     var hits: std.StringHashMapUnmanaged(u32) = .{};
     defer hits.deinit(a);
+    var unimplemented: std.StringHashMapUnmanaged(void) = .{};
+    defer unimplemented.deinit(a);
 
     std.debug.print("executando EntryPoint 0x{x:0>8} (max {d} passos)\n", .{ cpu.eip, max_steps });
     var steps: u64 = 0;
     var last_import: []const u8 = "";
     while (steps < max_steps) : (steps += 1) {
+        if (steps != 0 and steps % 500_000 == 0) {
+            std.debug.print("  ... {d} passos, eip=0x{x:0>8}, imports={d}\n", .{ steps, cpu.eip, hits.count() });
+        }
         // chegou num stub de import?
         if (shimIndex(cpu.eip, imports.items.len)) |idx| {
             const imp = imports.items[idx];
             const name = imp.name.len > 0 and imp.name[0] != 0;
-            const key: []const u8 = if (name) imp.name else "<ordinal>";
+            var keybuf: [160]u8 = undefined;
+            const key: []const u8 = if (name)
+                (std.fmt.bufPrint(&keybuf, "{s}!{s}", .{ imp.dll, imp.name }) catch imp.name)
+            else
+                "<ordinal>";
             last_import = key;
-            const e = hits.getOrPut(a, key) catch null;
-            if (e) |entry| {
-                if (!entry.found_existing) entry.value_ptr.* = 0;
-                entry.value_ptr.* += 1;
+            const res = runtime.shim_dispatch.call(key, &cpu);
+            const e = hits.getOrPut(a, a.dupe(u8, key) catch key) catch null;
+            if (e) |entry_inner| {
+                if (!entry_inner.found_existing) entry_inner.value_ptr.* = 0;
+                entry_inner.value_ptr.* += 1;
             }
+            if (!res.handled) {
+                const kd = a.dupe(u8, key) catch key;
+                if (unimplemented.get(key) == null) unimplemented.put(a, kd, {}) catch {};
+            }
+            cpu.regs[0] = res.ret;
+            // retorno stdcall: desempilha o endereço de retorno + limpa args (cdecl ok)
             if (cpu.regs[4] < IMAGE_SIZE - 4) {
                 const ret = std.mem.readInt(u32, mem[cpu.regs[4]..][0..4], .little);
-                cpu.regs[4] +%= 4;
+                cpu.regs[4] +%= 4 + @as(u32, res.args) * 4; // stdcall: callee limpa os args
                 cpu.eip = ret;
             } else break;
             continue;
@@ -101,6 +121,10 @@ pub fn main() !void {
             std.debug.print("EIP fora do .text: 0x{x:0>8}\n", .{cpu.eip});
             break;
         }
+        if (shimIndex(cpu.eip, imports.items.len) == null and cpu.eip < p.image_base) {
+            std.debug.print("EIP invalido: 0x{x:0>8}\n", .{cpu.eip});
+            break;
+        }
         var blk = recomp.ir.Block{ .guest_addr = cpu.eip };
         defer blk.deinit(a);
         const sz = lf.liftOne(a, &blk, rva) catch {
@@ -108,17 +132,33 @@ pub fn main() !void {
             break;
         };
         cpu.eip +%= @intCast(sz);
+        const was_rva = rva;
+        if (base +% @as(u32, @intCast(was_rva)) == 0x0055a0d2) {
+            const m = blk.ops.items[0].call_ind.mem;
+            std.debug.print("DEBUG call_ind: disp=0x{x} eff=0x{x} valor=0x{x}\n", .{ @as(u32, @bitCast(m.disp)), cpu.eff_addr_pub(m), cpu.mem.rd32(cpu.eff_addr_pub(m)) });
+        }
         for (blk.ops.items) |op| cpu.exec(op);
+        if (steps < 60) {
+            std.debug.print("  [{d:>3}] 0x{x:0>8} op=0x{x:0>2} => eip=0x{x:0>8} eax={x}\n", .{ steps, base +% @as(u32, @intCast(was_rva)), code[was_rva], cpu.eip, cpu.regs[0] });
+        }
     }
 
     std.debug.print("passos: {d} | imports chamados: {d} únicos\n", .{ steps, hits.count() });
     std.debug.print("EIP final: 0x{x:0>8} | EAX={x} ESP={x}\n", .{ cpu.eip, cpu.regs[0], cpu.regs[4] });
     std.debug.print("última import: {s}\n", .{last_import});
+    std.debug.print("--- imports implementados (top) ---\n", .{});
     var it = hits.iterator();
     var n: usize = 0;
-    std.debug.print("--- imports vistos (top) ---\n", .{});
     while (it.next()) |e| : (n += 1) {
         if (n >= 25) break;
         std.debug.print("  {s} × {d}\n", .{ e.key_ptr.*, e.value_ptr.* });
     }
+    std.debug.print("--- imports PENDENTES (não implementados) ---\n", .{});
+    var it2 = unimplemented.keyIterator();
+    var m: usize = 0;
+    while (it2.next()) |k| : (m += 1) {
+        if (m >= 25) break;
+        std.debug.print("  {s}\n", .{k.*});
+    }
+    std.debug.print("pendentes: {d} de {d} vistos\n", .{ unimplemented.count(), hits.count() });
 }
