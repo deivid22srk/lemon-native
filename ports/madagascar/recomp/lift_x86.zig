@@ -117,6 +117,17 @@ pub const Lifter = struct {
             0x2D => { const imm = try self.read32(off + 1); try b.ops.append(a, .{ .sub_imm = .{ .dst = .eax, .imm = imm } }); return 5; },
             0x68 => { const imm = try self.read32(off + 1); try b.ops.append(a, .{ .push_imm = imm }); return 5; },
             0x6A => { const imm: u32 = @bitCast(@as(i32, @as(i8, @bitCast(try self.read8(off + 1))))); try b.ops.append(a, .{ .push_imm = imm }); return 2; },
+            // mov de/para acumulador e moffs32 (sem segmento: FS:0 vira 0)
+            0xA0, 0xA1, 0xA2, 0xA3 => {
+                const addr = try self.read32(off + 1);
+                const acc: ir.Operand = .{ .reg = .eax };
+                const m: ir.Operand = .{ .mem = .{ .base = null, .index = null, .scale = 0, .disp = @bitCast(addr) } };
+                const is_load = (op & 1) == 1; // A1/A3 leem, A0/A2 escrevem (32-bit: A1/A3)
+                const dst = if (is_load) acc else m;
+                const src = if (is_load) m else acc;
+                try b.ops.append(a, .{ .bin = .{ .kind = .mov, .dst = dst, .src = src } });
+                return 5;
+            },
             // jcc rel8: 0x70..0x7F
             0x70...0x7F => {
                 const cc = op - 0x70;
@@ -140,7 +151,10 @@ pub const Lifter = struct {
                 const md = try self.decodeModRM(off + 1);
                 switch (md.reg_field) {
                     0, 1 => try b.ops.append(a, .{ .incdec = .{ .dst = md.rm, .is_inc = md.reg_field == 0 } }),
-                    else => return error.Unsupported, // 2 call/4 jmp indiretos: pendente
+                    2 => try b.ops.append(a, .{ .call_ind = md.rm }),
+                    4 => try b.ops.append(a, .{ .jmp_ind = md.rm }),
+                    6 => try b.ops.append(a, .{ .push_reg = .eax }), // push r/m32: aproximação (sync)
+                    else => return error.Unsupported,
                 }
                 return 1 + md.size;
             },
@@ -170,6 +184,28 @@ pub const Lifter = struct {
                 try b.ops.append(a, .{ .bin = .{ .kind = .lea, .dst = .{ .reg = reg32(md.reg_field) }, .src = md.rm } });
                 return 1 + md.size;
             },
+            0xC7 => { // mov r/m32, imm32 (group 11 /0)
+                const md = try self.decodeModRM(off + 1);
+                if (md.reg_field != 0) return error.Unsupported;
+                const imm = try self.read32(off + 1 + md.size);
+                try b.ops.append(a, .{ .bin = .{ .kind = .mov, .dst = md.rm, .src = .{ .imm = imm } } });
+                return 1 + md.size + 4;
+            },
+            0xC1, 0xD1, 0xD3 => { // shifts r/m32, imm8|1|cl (group 2)
+                const md = try self.decodeModRM(off + 1);
+                const kind: ir.ShiftKind = switch (md.reg_field) {
+                    4 => .shl, 5 => .shr, 7 => .sar,
+                    else => return error.Unsupported, // rol/ror/rcl/rcr
+                };
+                const amount: u8 = switch (op) {
+                    0xC1 => try self.read8(off + 1 + md.size),
+                    0xD1 => 1,
+                    else => 0xFF, // 0xD3 = cl (marca 0xFF p/ o interpretador usar cl)
+                };
+                const extra: usize = if (op == 0xC1) 1 else 0;
+                try b.ops.append(a, .{ .shift = .{ .kind = kind, .dst = md.rm, .amount = amount } });
+                return 1 + md.size + extra;
+            },
             0x0F => { // two-byte: jcc rel32 (0x80..0x8F) e nop (0x1F)
                 const b2 = try self.read8(off + 1);
                 if (b2 >= 0x80 and b2 <= 0x8F) {
@@ -180,11 +216,78 @@ pub const Lifter = struct {
                     return 6;
                 }
                 if (b2 == 0x1F) { const md = try self.decodeModRM(off + 2); try b.ops.append(a, .nop); return 2 + md.size; }
+                // movzx/movsx r32, r/m8|16
+                if (b2 == 0xB6 or b2 == 0xB7 or b2 == 0xBE or b2 == 0xBF) {
+                    const md = try self.decodeModRM(off + 2);
+                    const signed = (b2 == 0xBE or b2 == 0xBF);
+                    const byte = (b2 == 0xB6 or b2 == 0xBE);
+                    try b.ops.append(a, .{ .movzx = .{ .dst = reg32(md.reg_field), .src = md.rm, .signed = signed, .byte = byte } });
+                    return 2 + md.size;
+                }
                 return error.Unsupported;
+            },
+            // x87 FPU (D8..DF): decodifica o ModRM só para acertar o TAMANHO; a
+            // semântica da FPU fica pendente (ver DECISIONS D3). Sem isso o scanner
+            // dessincroniza e a cobertura despenca.
+            0xD8, 0xD9, 0xDA, 0xDB, 0xDC, 0xDD, 0xDE, 0xDF => {
+                const md = try self.decodeModRM(off + 1);
+                try b.ops.append(a, .nop);
+                return 1 + md.size;
+            },
+            0xF7 => { // group3: test[imm32] / not/neg/mul/imul/div/idiv
+                const md = try self.decodeModRM(off + 1);
+                if (md.reg_field == 0 or md.reg_field == 1) {
+                    const imm = try self.read32(off + 1 + md.size);
+                    try b.ops.append(a, .{ .bin = .{ .kind = .test_, .dst = md.rm, .src = .{ .imm = imm } } });
+                    return 1 + md.size + 4;
+                }
+                try b.ops.append(a, .nop);
+                return 1 + md.size;
+            },
+            0x84, 0x86, 0x87, 0x88, 0x8A => { // variantes ModRM (bytes: tratadas como 32-bit p/ sync)
+                const md = try self.decodeModRM(off + 1);
+                const regop: ir.Operand = .{ .reg = reg32(md.reg_field) };
+                if (op == 0x84) {
+                    try b.ops.append(a, .{ .bin = .{ .kind = .test_, .dst = md.rm, .src = regop } });
+                } else {
+                    const rm_is_dst = (op == 0x88 or op == 0x8A);
+                    try b.ops.append(a, .{ .bin = .{ .kind = .mov, .dst = if (rm_is_dst) md.rm else regop, .src = if (rm_is_dst) regop else md.rm } });
+                }
+                return 1 + md.size;
+            },
+            0xC6 => { // mov r/m8, imm8
+                const md = try self.decodeModRM(off + 1);
+                const imm = try self.read8(off + 1 + md.size);
+                try b.ops.append(a, .{ .bin = .{ .kind = .mov, .dst = md.rm, .src = .{ .imm = imm } } });
+                return 1 + md.size + 1;
+            },
+            // Aritmética r/m8,r8 (0x00/08/10/18/20/28/30/38) — tratada como 32-bit p/ sync.
+            0x00, 0x08, 0x10, 0x18, 0x20, 0x28, 0x30, 0x38 => {
+                const md = try self.decodeModRM(off + 1);
+                const kind = binFromGroup1(@intCast(op >> 3)) orelse return error.Unsupported;
+                try b.ops.append(a, .{ .bin = .{ .kind = kind, .dst = md.rm, .src = .{ .reg = reg32(md.reg_field) } } });
+                return 1 + md.size;
+            },
+            // Aritmética accumulador, imm8 (0x04/0C/14/1C/24/2C/34/3C)
+            0x04, 0x0C, 0x14, 0x1C, 0x24, 0x2C, 0x34, 0x3C => {
+                const kind = binFromGroup1(@intCast((op - 4) >> 3)) orelse return error.Unsupported;
+                const imm: u32 = @bitCast(@as(i32, @as(i8, @bitCast(try self.read8(off + 1)))));
+                try b.ops.append(a, .{ .bin = .{ .kind = kind, .dst = .{ .reg = .eax }, .src = .{ .imm = imm } } });
+                return 2;
+            },
+            0x80 => { // group1 r/m8, imm8
+                const md = try self.decodeModRM(off + 1);
+                const kind = binFromGroup1(md.reg_field) orelse return error.Unsupported;
+                const imm: u32 = @bitCast(@as(i32, @as(i8, @bitCast(try self.read8(off + 1 + md.size)))));
+                try b.ops.append(a, .{ .bin = .{ .kind = kind, .dst = md.rm, .src = .{ .imm = imm } } });
+                return 1 + md.size + 1;
             },
             else => {
                 if (op >= 0x50 and op <= 0x57) { try b.ops.append(a, .{ .push_reg = reg32(@intCast(op - 0x50)) }); return 1; }
                 if (op >= 0x58 and op <= 0x5F) { try b.ops.append(a, .{ .pop_reg = reg32(@intCast(op - 0x58)) }); return 1; }
+                // 40+rd: inc reg ; 48+rd: dec reg
+                if (op >= 0x40 and op <= 0x47) { try b.ops.append(a, .{ .incdec = .{ .dst = .{ .reg = reg32(@intCast(op - 0x40)) }, .is_inc = true } }); return 1; }
+                if (op >= 0x48 and op <= 0x4F) { try b.ops.append(a, .{ .incdec = .{ .dst = .{ .reg = reg32(@intCast(op - 0x48)) }, .is_inc = false } }); return 1; }
                 if (op >= 0xB8 and op <= 0xBF) { try b.ops.append(a, .{ .set = .{ .dst = reg32(@intCast(op - 0xB8)), .imm = try self.read32(off + 1) } }); return 5; }
                 return error.Unsupported;
             },

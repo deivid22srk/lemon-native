@@ -38,6 +38,9 @@ pub const Emitter = struct {
                 .push_reg => |r| try self.w.writer(a).print("    _push(regs[{s}]);\n", .{regName(r)}),
                 .pop_reg => |r| try self.w.writer(a).print("    regs[{s}] = _pop();\n", .{regName(r)}),
                 .push_imm => |v| try self.w.writer(a).print("    _push(0x{x:0>8});\n", .{v}),
+                .call_ind => try self.w.appendSlice(a, "    _call_ind();\n"),
+                .jmp_ind => try self.w.appendSlice(a, "    return _jmp_ind();\n"),
+                .movzx => |m| try self.w.writer(a).print("    regs[{s}] = _extend({d}, {d});\n", .{ regName(m.dst), @intFromBool(m.signed), @intFromBool(m.byte) }),
             }
         }
         try self.w.appendSlice(a, "}\n");

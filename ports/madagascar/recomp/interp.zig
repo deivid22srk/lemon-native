@@ -124,6 +124,17 @@ pub const Cpu = struct {
                 self.writeOp(d.dst, r);
                 self.setFlagsArith(r);
             },
+            .shift => |s| {
+                const v = self.readOp(s.dst);
+                const sh: u5 = @intCast(if (s.amount == 0xFF) (self.regs[1] & 31) else (s.amount & 31));
+                const r: u32 = switch (s.kind) {
+                    .shl => v << sh,
+                    .shr => v >> sh,
+                    .sar => @bitCast(@as(i32, @bitCast(v)) >> sh),
+                };
+                self.writeOp(s.dst, r);
+                self.setFlagsArith(r);
+            },
             .nop => {},
             .jmp => |t| self.eip = t,
             .call => |t| { self.push(self.eip); self.eip = t; },
@@ -132,6 +143,16 @@ pub const Cpu = struct {
             .push_reg => |r| self.push(self.g(r)),
             .pop_reg => |r| self.setr(r, self.pop()),
             .push_imm => |v| self.push(v),
+            .call_ind => |o| { self.push(self.eip); self.eip = self.readOp(o); },
+            .jmp_ind => |o| self.eip = self.readOp(o),
+            .movzx => |m| {
+                const v = self.readOp(m.src);
+                const r: u32 = if (m.byte)
+                    (if (m.signed) @bitCast(@as(i32, @as(i8, @bitCast(@as(u8, @truncate(v)))))) else (v & 0xFF))
+                else
+                    (if (m.signed) @bitCast(@as(i32, @as(i16, @bitCast(@as(u16, @truncate(v)))))) else (v & 0xFFFF));
+                self.setr(m.dst, r);
+            },
         }
     }
 };

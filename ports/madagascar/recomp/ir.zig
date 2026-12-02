@@ -17,6 +17,7 @@ pub const Operand = union(enum) {
 
 /// Operações binárias (dst = dst OP src), com flags semânticas depois.
 pub const BinKind = enum(u8) { add, sub, and_, or_, xor, cmp, mov, test_, lea };
+pub const ShiftKind = enum(u8) { shl, shr, sar };
 
 pub const Op = union(enum) {
     /// reg = imm
@@ -35,6 +36,8 @@ pub const Op = union(enum) {
     bin: struct { kind: BinKind, dst: Operand, src: Operand },
     /// inc/dec de um operando
     incdec: struct { dst: Operand, is_inc: bool },
+    /// deslocamentos: dst = dst SHIFT amount
+    shift: struct { kind: ShiftKind, dst: Operand, amount: u8 },
     /// não faz nada
     nop,
     /// jmp relativo (destino absoluto do guest)
@@ -43,6 +46,12 @@ pub const Op = union(enum) {
     call: u32,
     /// ret
     ret,
+    /// call indireto (operando em mem/reg)
+    call_ind: Operand,
+    /// jmp indireto
+    jmp_ind: Operand,
+    /// dst(reg) = zero/sign-extend de r/m8|16
+    movzx: struct { dst: Reg, src: Operand, signed: bool, byte: bool },
     /// deslocamento de saltos condicionais (cc, destino)
     jcc: struct { cc: u8, target: u32 },
     /// empilha registrador
@@ -63,5 +72,5 @@ pub const Block = struct {
 };
 
 test "ir op size is bounded" {
-    try std.testing.expect(@sizeOf(Op) <= 48);
+    try std.testing.expect(@sizeOf(Op) <= 64);
 }
