@@ -48,6 +48,38 @@ Teste próprio (`gfx/test_d3d9_render.cpp`), 960×540:
 
 Screenshots em `docs/screenshots/*-d3d9-*.png`.
 
+## D3D8 nativo (a API EXATA do Madagascar) ✅
+
+`d3d8!Direct3DCreate8` → `IDirect3D8::CreateDevice` → `Clear`/`BeginScene`/`EndScene`/`Present`
+rodando sobre o **DXVK 2.6 nativo** (`libdxvk_d3d8.so`, que internamente usa o D3D9 em
+"compatibility mode") → Vulkan → janela SDL2.
+
+**Reproduzir:**
+
+```bash
+export DISPLAY=:99 XDG_RUNTIME_DIR=/tmp/xdg \
+       VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json DXVK_WSI_DRIVER=SDL2
+export LD_LIBRARY_PATH=/tmp/dxvk2/build-host/src/{d3d8,d3d9,dxgi,d3d11}
+bash scripts/build-render-d3d8.sh
+bash scripts/render-d3d8.sh /tmp/lemon-d3d8-test 3 d3d8-clear-animado
+```
+
+**Achado (pegadinha do D3D8/DXVK):** em modo janela o DXVK **só** aceita
+`FullScreen_PresentationInterval = D3DPRESENT_INTERVAL_DEFAULT` (0). Qualquer outro valor
+(inclusive `D3DPRESENT_INTERVAL_IMMEDIATE = 0x80000000`) retorna
+`D3DERR_INVALIDCALL (0x8876086c)` — ver `src/d3d8/d3d8_interface.cpp:133`.
+
+**Evidência (histograma exato, Xvfb 1024×600, janela 960×540):**
+```
+518400: (197,7,177) #C507B1   <- clear D3DCOLOR_RGBA animado  (960*540)
+ 96000: black                 <- moldura do Xvfb (1024*600 - 960*540)
+```
+Em outra captura (t≈3s) a cor do clear muda → **frame vivo**, não buffer estático:
+```
+518400: (99,40,242) #6328F2
+```
+Screenshots em `docs/screenshots/*-d3d8-*.png`.
+
 ## No aparelho (Adreno/Turnip)
 
 Mesmo binário (`aarch64`): usar `scripts/dev-x11.sh` no Termux:X11 apontando

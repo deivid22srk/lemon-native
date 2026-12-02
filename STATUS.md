@@ -168,3 +168,35 @@ D3D9 no DXVK):
 Ver `docs/RENDER.md`: **D3D9 → DXVK → Vulkan → janela** renderiza com histograma exato
 (geometria 3D animada com shaders VS/PS). Restante p/ o jogo: recompilar/shimar o x86 até
 o loop de render (o runner já chega no CRT init).
+
+---
+
+## 2026-12-02 — M4b: **D3D8 nativo (API do Madagascar) → DXVK 2.6 → Vulkan** ✅
+
+O `d3d8!Direct3DCreate8` (única entry de render do `Game.exe`) renderiza de ponta a ponta
+sobre o **DXVK 2.6 nativo** (`libdxvk_d3d8.so`), com janela SDL2.
+
+**Bug encontrado e corrigido:** DXVK 2.6 rejeitava `CreateDevice` com
+`D3DERR_INVALIDCALL (0x8876086c)` porque o teste passava
+`FullScreen_PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE` em modo janela.
+O D3D8 do DXVK só aceita `D3DPRESENT_INTERVAL_DEFAULT` quando `Windowed=TRUE`
+(`src/d3d8/d3d8_interface.cpp:133`). Corrigido em `gfx/test_d3d8_render.cpp`.
+
+**Evidência (histograma exato, Xvfb 1024×600, janela 960×540):**
+| Captura | Cor do `Clear` | Pixels |
+|---|---|---|
+| `20261202-2347-...` | `(197,7,177)` | 518400 = 960×540 |
+| `20261202-2348-...` | `(246,64,70)`  | 518400 = 960×540 |
+
+Cores diferentes entre capturas temporais → **frame vivo**. Ver `docs/RENDER.md` e
+`docs/screenshots/`.
+
+**Também:** requisito de runtime `DXVK_WSI_DRIVER=SDL2` documentado (sem ele o
+`dxvk::wsi::init()` lança erro).
+
+**Scripts:** `scripts/build-render-d3d8.sh` + `scripts/render-d3d8.sh`.
+
+### Próximo
+- [ ] Runtime: levar o **interpretador do jogo** ao ponto de chamar `Direct3DCreate8`
+      (sair do loop do CRT ~0x55f650) e redirecionar o import `d3d8` para o DXVK real.
+- [ ] Harness que reproduz as chamadas D3D8 exatas do Madagascar no pipeline do jogo.

@@ -9,8 +9,10 @@
 #include <d3d8.h>
 #include <cstdio>
 #include <cmath>
+#include <exception>
 
 int main(int, char**) {
+  try {
   if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) { printf("FAIL SDL_Init\n"); return 1; }
   SDL_Window* win = SDL_CreateWindow("Lemon Native - D3D8/DXVK/Vulkan",
       SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 960, 540,
@@ -30,7 +32,10 @@ int main(int, char**) {
   pp.hDeviceWindow = (HWND)win;   // no modo SDL do DXVK, HWND == SDL_Window*
   pp.Windowed = TRUE;
   pp.SwapEffect = D3DSWAPEFFECT_DISCARD;
-  pp.PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
+  // D3D8 + DXVK: em modo janela SÓ D3DPRESENT_INTERVAL_DEFAULT é aceito
+  // (ver d3d8_interface.cpp:133). D3DPRESENT_INTERVAL_IMMEDIATE (0x80000000)
+  // provoca D3DERR_INVALIDCALL.
+  pp.FullScreen_PresentationInterval = D3DPRESENT_INTERVAL_DEFAULT;
 
   IDirect3DDevice8* dev = nullptr;
   HRESULT hr = d3d->CreateDevice(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, (HWND)win,
@@ -49,6 +54,9 @@ int main(int, char**) {
     dev->EndScene();
     dev->Present(nullptr, nullptr, nullptr, nullptr);
     frame++;
+  }
+  } catch (const std::exception& e) {
+    printf("DXVK ERROR: %s\n", e.what()); return 2;
   }
   return 0;
 }
