@@ -6,6 +6,7 @@ pub fn build(b: *std.Build) void {
 
     const api_mod = b.addModule("api", .{ .root_source_file = b.path("core/api/port.zig") });
     const core_mod = b.addModule("core", .{ .root_source_file = b.path("core/zig/root.zig") });
+    const recomp_mod = b.addModule("recomp", .{ .root_source_file = b.path("ports/madagascar/recomp/root.zig") });
 
     const is_android = target.result.os.tag == .linux and target.result.abi == .android;
 
@@ -56,6 +57,21 @@ pub fn build(b: *std.Build) void {
 
     const core_tests = b.addTest(.{ .root_source_file = b.path("core/zig/root.zig"), .target = target, .optimize = optimize });
     const run_core_tests = b.addRunArtifact(core_tests);
-    const test_step = b.step("test", "Roda os testes do core");
+    const recomp_tests = b.addTest(.{ .root_source_file = b.path("ports/madagascar/recomp/root.zig"), .target = target, .optimize = optimize });
+    const run_recomp_tests = b.addRunArtifact(recomp_tests);
+    const test_step = b.step("test", "Roda os testes do core e do recomp");
     test_step.dependOn(&run_core_tests.step);
+    test_step.dependOn(&run_recomp_tests.step);
+
+    // Ferramenta de dev: `zig build lift -- <Game.exe>` roda PE→lift→emit_zig.
+    const lift_tool = b.addExecutable(.{
+        .name = "lift",
+        .root_source_file = b.path("ports/madagascar/tools/lift_tool.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    lift_tool.root_module.addImport("recomp", recomp_mod);
+    const run_lift = b.addRunArtifact(lift_tool);
+    if (b.args) |args| run_lift.addArgs(args);
+    b.step("lift", "Levanta o Game.exe (PE→IR→Zig)").dependOn(&run_lift.step);
 }

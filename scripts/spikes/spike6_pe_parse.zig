@@ -2,7 +2,8 @@
 //! real e imprime um resumo. Somente leitura.
 //!   zig run scripts/spikes/spike6_pe_parse.zig -- <Game.exe>
 const std = @import("std");
-const pe = @import("pe");
+const recomp = @import("recomp");
+const pe = recomp.pe;
 
 pub fn main() !void {
     var gpa = std.heap.GeneralPurposeAllocator(.{}){};
