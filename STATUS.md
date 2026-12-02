@@ -88,3 +88,28 @@ d3d8 1. É exatamente a lista que o runtime precisa cobrir.
 - `zig build lift -- <Game.exe>` → bloco do entry com
   `push 0x60; push 0x5dc260; call 0x55c508; mov edi,0x94` (idêntico ao objdump).
 - `zig build imports -- <Game.exe>` → 168 imports reais.
+
+---
+
+## 2026-12-02 — M1 CONCLUÍDO: APK gerado pela CI ✅
+
+**Run verde:** https://github.com/deivid22srk/lemon-native/actions/runs/46988381027
+(jobs `build-core` ✓, `changes` ✓, `build-apk` ✓; `Gradle build (debug APK)` ✓ e
+`Upload APK` ✓).
+
+**Artefato:** `lemon-native-debug-apk` → `app-debug.apk` (54 MB).
+- sha256 `3704b5f317dfedc8752b168d2ae838b35e0a5286c519e57b9f9247bcc30aea24`
+- `aapt2 dump badging`: `com.lemonnative.app`, minSdk 28, targetSdk 35,
+  MANAGE_EXTERNAL_STORAGE.
+- Conteúdo verificado: `classes.dex` (Kotlin/Compose) **+**
+  `lib/arm64-v8a/liblemon_madagascar.so` (2.3 MB) e `lib/x86_64/…`.
+
+**Como a CI ficou verde (iteração):** `setup-android@v3`→`sdkmanager`; NDK r28 +
+`b.sysroot` no Zig; NDK não linka libc no `lemon_jni.c`; namespace `tools:` no
+manifesto; `uses-feature` Vulkan em decimal; `Card` com parâmetros nomeados; e
+retry + cache Gradle (o `429 Too Many Requests` do Maven era transitório).
+
+### Próximo
+- [ ] Instalar o APK num aparelho e validar a UI (seleção de pasta + Build).
+- [ ] `libSDL2` cross aarch64 + DXVK → primeiro frame (M4).
+- [ ] Completar shims (USER32/d3d8/dsound/bink) e lifter (M3).

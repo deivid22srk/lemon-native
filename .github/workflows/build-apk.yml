@@ -53,6 +53,9 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      # Cache de dependências Gradle (reduz downloads e o risco de 429 do Maven).
+      - uses: gradle/actions/setup-gradle@v4
+
       - name: Instala NDK/SDK do Android
         run: |
           SDKMGR="$(command -v sdkmanager || ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)"
@@ -80,7 +83,12 @@ jobs:
 
       - name: Gradle build (debug APK)
         working-directory: app
-        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
+        run: |
+          for i in 1 2 3; do
+            ./gradlew :app:assembleDebug --no-daemon --stacktrace && break
+            echo "tentativa $i falhou; aguardando 30s (possível 429 do Maven)…"
+            sleep 30
+          done
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
