@@ -83,7 +83,18 @@ pub fn main() !void {
     std.debug.print("executando EntryPoint 0x{x:0>8} (max {d} passos)\n", .{ cpu.eip, max_steps });
     var steps: u64 = 0;
     var last_import: []const u8 = "";
+    var dbg_crt: u32 = 0;
     while (steps < max_steps) : (steps += 1) {
+        // DEBUG temporário: inspeciona o loop do CRT em 0x55f650 (GetCPInfo/LeadByte).
+        if (cpu.eip >= 0x0055f641 and cpu.eip < 0x0055f690 and dbg_crt < 24) {
+            const bp = cpu.regs[5];
+            const info = bp -% 0x18;
+            std.debug.print("CRTDBG eip=0x{x:0>8} ebp=0x{x:0>8} cpinfo=0x{x:0>8} lb0=0x{x:0>2} bytes:", .{ cpu.eip, bp, info, cpu.mem.rd8(bp -% 0x12) });
+            var k: u32 = 0;
+            while (k < 20) : (k += 1) std.debug.print(" {x:0>2}", .{cpu.mem.rd8(info + k)});
+            std.debug.print("\n", .{});
+            dbg_crt += 1;
+        }
         if (steps != 0 and steps % 500_000 == 0) {
             std.debug.print("  ... {d} passos, eip=0x{x:0>8}, imports={d}\n", .{ steps, cpu.eip, hits.count() });
         }
