@@ -30,6 +30,7 @@ pub fn build(b: *std.Build) void {
         });
         lib.root_module.addImport("api", api_mod);
         lib.root_module.addImport("core", core_mod);
+        lib.root_module.addImport("recomp", recomp_mod);
 
         if (is_android) {
             // Ponte JNI (C) — só no alvo Android. O C usa apenas JNIEnv + extern,
