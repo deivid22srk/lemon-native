@@ -15,6 +15,13 @@ Nenhum código-fonte, executável ou asset de qualquer jogo é incluído neste r
 | [Zig](https://ziglang.org/) | MIT | Toolchain | build |
 | Mesa / Turnip | MIT | Driver Vulkan (Turnip) no Android | runtime, do aparelho |
 
+## Código de terceiros embutido
+
+| Arquivo | Origem | Licença |
+|---|---|---|
+| `ports/madagascar/gfx/shaders.h` | `dxvk/tests/native/test_native_d3d9.cpp` | zlib (DXVK) |
+| `ports/madagascar/gfx/test_d3d9_render.cpp` | derivado do mesmo exemplo | zlib (DXVK) |
+
 ## Inspiração (sem reaproveitamento de código)
 
 O fluxo do launcher (configuração → pasta do jogo → build no aparelho → jogar) foi
