@@ -95,4 +95,16 @@ pub fn build(b: *std.Build) void {
     const run_imp = b.addRunArtifact(imp_tool);
     if (b.args) |args| run_imp.addArgs(args);
     b.step("imports", "Lista os imports do Game.exe").dependOn(&run_imp.step);
+
+    // Ferramenta de dev: `zig build coverage -- <Game.exe> [max_bytes]`.
+    const cov_tool = b.addExecutable(.{
+        .name = "coverage",
+        .root_source_file = b.path("ports/madagascar/tools/coverage_tool.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    cov_tool.root_module.addImport("recomp", recomp_mod);
+    const run_cov = b.addRunArtifact(cov_tool);
+    if (b.args) |args| run_cov.addArgs(args);
+    b.step("coverage", "Mede a cobertura do lifter no .text").dependOn(&run_cov.step);
 }
