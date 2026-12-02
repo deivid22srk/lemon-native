@@ -74,4 +74,16 @@ pub fn build(b: *std.Build) void {
     const run_lift = b.addRunArtifact(lift_tool);
     if (b.args) |args| run_lift.addArgs(args);
     b.step("lift", "Levanta o Game.exe (PE→IR→Zig)").dependOn(&run_lift.step);
+
+    // Ferramenta de dev: `zig build imports -- <Game.exe>` lista os imports Win32.
+    const imp_tool = b.addExecutable(.{
+        .name = "imports",
+        .root_source_file = b.path("ports/madagascar/tools/imports_tool.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    imp_tool.root_module.addImport("recomp", recomp_mod);
+    const run_imp = b.addRunArtifact(imp_tool);
+    if (b.args) |args| run_imp.addArgs(args);
+    b.step("imports", "Lista os imports do Game.exe").dependOn(&run_imp.step);
 }

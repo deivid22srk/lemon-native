@@ -92,6 +92,62 @@ pub const Pe = struct {
         const dd_off = opt_off + 96; // DataDirectory do PE32 opcional
         return std.mem.readInt(u32, self.data[dd_off + 8 ..][0..4], .little); // [1] Import
     }
+
+    /// Converte um RVA para offset no arquivo usando a tabela de seções.
+    pub fn rvaToOffset(self: *const Pe, rva: u32) ?usize {
+        for (self.sections) |s| {
+            if (rva >= s.virtual_address and rva < s.virtual_address + @max(s.virtual_size, s.size_of_raw_data)) {
+                return s.pointer_to_raw_data + (rva - s.virtual_address);
+            }
+        }
+        // Se o RVA cai dentro dos headers (r < tamanho dos headers), é offset direto.
+        if (rva < self.sections[0].pointer_to_raw_data) return rva;
+        return null;
+    }
+
+    fn readCStr(self: *const Pe, off: usize) []const u8 {
+        if (off >= self.data.len) return "";
+        const end = std.mem.indexOfScalarPos(u8, self.data, off, 0) orelse self.data.len;
+        return self.data[off..end];
+    }
+
+    pub const ImportedFunc = struct { dll: []const u8, name: []const u8, ordinal: ?u16, iat_rva: u32 };
+    pub const ImportVisitor = *const fn (ctx: ?*anyopaque, f: ImportedFunc) void;
+
+    /// Percorre os import descriptors e chama `visit` para cada função importada.
+    pub fn parseImports(self: *const Pe, ctx: ?*anyopaque, visit: ImportVisitor) void {
+        const desc_rva = self.importDirectoryRva();
+        if (desc_rva == 0) return;
+        var off = self.rvaToOffset(desc_rva) orelse return;
+        // ImageImportDescriptor: 5 DWORDs (20 bytes). Termina com descriptor zerado.
+        while (off + 20 <= self.data.len) {
+            const orig_first_thunk = std.mem.readInt(u32, self.data[off..][0..4], .little);
+            const name_rva = std.mem.readInt(u32, self.data[off + 12 ..][0..4], .little);
+            const first_thunk = std.mem.readInt(u32, self.data[off + 16 ..][0..4], .little);
+            if (orig_first_thunk == 0 and name_rva == 0 and first_thunk == 0) break;
+
+            const dll_off = self.rvaToOffset(name_rva) orelse break;
+            const dll = self.readCStr(dll_off);
+
+            const thunk_rva = if (orig_first_thunk != 0) orig_first_thunk else first_thunk;
+            var t_off = self.rvaToOffset(thunk_rva) orelse break;
+            var iat = first_thunk;
+            while (t_off + 4 <= self.data.len) {
+                const thunk = std.mem.readInt(u32, self.data[t_off..][0..4], .little);
+                if (thunk == 0) break;
+                if (thunk & 0x8000_0000 != 0) {
+                    visit(ctx, .{ .dll = dll, .name = "", .ordinal = @intCast(thunk & 0xffff), .iat_rva = iat });
+                } else {
+                    const hint_off = self.rvaToOffset(thunk) orelse break;
+                    const nm = self.readCStr(hint_off + 2); // pula o HINT (u16)
+                    visit(ctx, .{ .dll = dll, .name = nm, .ordinal = null, .iat_rva = iat });
+                }
+                t_off += 4;
+                iat += 4;
+            }
+            off += 20;
+        }
+    }
 };
 
 test "parse rejects non-MZ" {
