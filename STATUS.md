@@ -61,3 +61,30 @@ Consequências:
 - [ ] Fechar `build-apk` verde e baixar o APK.
 - [ ] `libSDL2` cross aarch64 + build do DXVK (spike 4) → M4.
 - [ ] Runtime Win32 (shims) + lifter x86→IR (M3).
+
+---
+
+## 2026-12-02 (continuação) — M2/M3 avançando
+
+### CI (`build-apk.yml`) — iterando até verde
+Corrigidos, em sequência: `setup-android@v3` (pacote `tools` inexistente) → `sdkmanager`;
+NDK r28 + `b.sysroot` no Zig; namespace `tools:` no manifesto; `uses-feature` Vulkan em
+decimal; `Card` com parâmetros nomeados no Compose. As **libs nativas ARM64/x86_64
+compilam no CI**; falta o APK passar do Kotlin.
+
+### M2 — superfície de shims conhecida (medida, não estimada)
+`ports/madagascar/tools/imports_tool.zig` + `docs/IMPORTS.md` listam os **168 imports
+reais**: KERNEL32 107, USER32 38, binkw32 8, ADVAPI32 5, ole32 5, WINMM 4, DSOUND 1,
+d3d8 1. É exatamente a lista que o runtime precisa cobrir.
+
+### M2/M3 — código novo (com testes)
+- `recomp/pe.zig`: parser PE32 + `parseImports` + `rvaToOffset`.
+- `recomp/{ir,lift_x86,emit_zig}.zig`: lifter x86→IR→Zig (validado no entry real).
+- `runtime/{guest,imports,kernel32}.zig`: memória do guest, tabela de imports,
+  shims KERNEL32 (tempo, tradução de caminhos Windows→pasta do jogo, FS, sync).
+- `zig build test` cobre core + recomp + runtime (todos verdes).
+
+### Evidência
+- `zig build lift -- <Game.exe>` → bloco do entry com
+  `push 0x60; push 0x5dc260; call 0x55c508; mov edi,0x94` (idêntico ao objdump).
+- `zig build imports -- <Game.exe>` → 168 imports reais.
