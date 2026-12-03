@@ -73,6 +73,9 @@ pub const Op = union(enum) {
     /// empilha/desempilha EFLAGS
     pushfd,
     popfd,
+    /// sahf (AH → flags SF/ZF/AF/PF/CF) e lahf (flags → AH)
+    sahf,
+    lahf,
     /// call indireto (operando em mem/reg)
     call_ind: Operand,
     /// jmp indireto

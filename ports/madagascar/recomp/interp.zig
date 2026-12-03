@@ -599,6 +599,19 @@ pub const Cpu = struct {
             .leave => { self.regs[4] = self.regs[5]; self.regs[5] = self.pop(); },
             .pushfd => { const f: u32 = (if (self.cf) @as(u32, 1) else 0) | (if (self.zf) @as(u32, 0x40) else 0) | (if (self.sf) @as(u32, 0x80) else 0); self.push(f | 0x202); },
             .popfd => { const f = self.pop(); self.cf = (f & 1) != 0; self.zf = (f & 0x40) != 0; self.sf = (f & 0x80) != 0; },
+            .sahf => {
+                const ah: u8 = @truncate(self.regs[0] >> 8);
+                self.sf = (ah & 0x80) != 0;
+                self.zf = (ah & 0x40) != 0;
+                self.cf = (ah & 0x01) != 0;
+            },
+            .lahf => {
+                var ah: u32 = 0x02;
+                if (self.sf) ah |= 0x80;
+                if (self.zf) ah |= 0x40;
+                if (self.cf) ah |= 0x01;
+                self.regs[0] = (self.regs[0] & 0xFFFF_00FF) | (ah << 8);
+            },
             .jcc => |s| { if (self.cond(s.cc)) self.eip = s.target; },
             .push_reg => |r| self.push(self.g(r)),
             .pop_reg => |r| self.setr(r, self.pop()),

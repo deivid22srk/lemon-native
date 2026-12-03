@@ -23,9 +23,29 @@ IDirect3DDevice8::SetRenderState ×31 / SetTextureStageState ×74 / SetTexture �
 
 Detalhe em `docs/D3D8-PIPELINE.md`. É **fixed-function** (RenderWare): nenhum shader.
 
+### Parâmetros REAIS capturados do `CreateDevice` do jogo
+`1024×768`, `X8R8G8B8` (22), depth `D24S8` (0x4b), `AutoDepth`, **fullscreen**,
+60 Hz, `behavior = 0x20` (SOFTWARE_VERTEXPROCESSING). Há um harness de **replay fiel**
+(`gfx/replay_madagascar.cpp`) que reproduz essa sequência sobre o DXVK real e
+**renderiza** (ver `docs/RENDER.md`).
+
+### Interpretador: avanço de execução
+`mul/imul/div/idiv` (grupo 3), `jecxz`, `sahf/lahf`, correções de `pushad/popad` e
+flags da FPU x87 → o jogo passou de **543k → 641279 passos** e chama 53 imports.
+
+### Bloqueio atual (diagnóstico honesto)
+O jogo avança até o **init de rasterização da RenderWare** (`0x4d7xxx`) e morre ao
+chamar um método de um objeto cujo ponteiro (em `0x4f977a`) é um endereço de retorno
+vazado — isto é, **um opcode do caminho crítico ainda está sutilmente errado**
+(desalinhando a pilha). O lifter cobre o `.text` a ~96.8%; falta depurar a semântica
+fina (provável: um `shld/shrd`, `jcc` 16-bit, ou detalhe de x87) guiado por este ponto.
+Não é um bloqueio de ambiente — é trabalho incremental de fidelidade do interpretador.
+
 ### Próximo
-- [ ] Ligar os objetos-sombra ao **DXVK real** (o interpretador roda em host x86_64 e o
-      DXVK host é x86_64 → dá p/ chamar direto, marshallando os ponteiros do guest).
+- [ ] Depurar a semântica faltante no ponto `0x4d0029` (call de método com `this`
+      corrompido), guiado por trace; candidatos: `shld/shrd` (0F A4/A5/AC/AD),
+      operand-size 16 em mais opcodes, detalhes de x87.
+- [ ] Trocar os objetos-sombra pelo **DXVK real** (ver DECISIONS D1b).
 
 ---
 

@@ -171,9 +171,9 @@ pub const Lifter = struct {
                 return 1;
             },
             0x99 => { try b.ops.append(a, .cdq); return 1; }, // cdq
-            0x9B => { try b.ops.append(a, .nop); return 1; }, // fwait (sem FPU modelada; no-op)
-            0x9E => { try b.ops.append(a, .nop); return 1; }, // sahf (aprox)
-            0x9F => { try b.ops.append(a, .nop); return 1; }, // lahf (aprox)
+            0x9B => { try b.ops.append(a, .nop); return 1; }, // fwait
+            0x9E => { try b.ops.append(a, .sahf); return 1; }, // sahf
+            0x9F => { try b.ops.append(a, .lahf); return 1; }, // lahf
             0x9C => { try b.ops.append(a, .pushfd); return 1; }, // pushfd
             0x9D => { try b.ops.append(a, .popfd); return 1; }, // popfd
             0xC9 => { try b.ops.append(a, .leave); return 1; }, // leave
