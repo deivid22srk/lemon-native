@@ -642,6 +642,11 @@ pub const Cpu = struct {
                 self.setr(m.dst, r);
             },
             .xchg => |x| { const t = self.g(x.a); self.setr(x.a, self.g(x.b)); self.setr(x.b, t); },
+            .xchg_op => |x| {
+                const t = self.readOpW(x.a, x.w);
+                self.writeOpW(x.a, self.readOpW(x.b, x.w), x.w);
+                self.writeOpW(x.b, t, x.w);
+            },
             .cdq => {
                 const sign: u32 = if ((self.regs[0] & 0x8000_0000) != 0) 0xFFFF_FFFF else 0;
                 self.regs[2] = sign;

@@ -86,6 +86,8 @@ pub const Op = union(enum) {
     movzx: struct { dst: Reg, src: Operand, signed: bool, byte: bool },
     /// troca dois registradores
     xchg: struct { a: Reg, b: Reg },
+    /// xchg de operandos (reg/mem), com largura
+    xchg_op: struct { a: Operand, b: Operand, w: Width = .b32 },
     /// edx:eax = sign-extend(eax)
     cdq,
     /// empilha/desempilha todos os registradores (pushad/popad)

@@ -454,11 +454,14 @@ pub const Lifter = struct {
             },
             0x84, 0x85, 0x86, 0x87, 0x88, 0x89, 0x8A, 0x8B => { // ModRM mov/test/xchg com largura
                 // 0x84/0x88/0x8A = byte; 0x85/0x89/0x8B = dword. 0x86/0x87 = xchg.
-                const byte = (op == 0x84 or op == 0x88 or op == 0x8A);
+                const byte = (op == 0x84 or op == 0x88 or op == 0x8A or op == 0x86);
                 var md = try self.decodeModRM(off + 1);
                 if (op == 0x86 or op == 0x87) { // xchg r/m, r
-                    // xchg com memória byte: aproxima como 32-bit só p/ sync de tamanho
-                    try b.ops.append(a, .nop);
+                    if (byte and md.rm_is_reg and md.rm == .reg) md.rm = reg8(@intCast(@intFromEnum(md.rm.reg) & 7));
+                    const regop = regFieldOp(md.reg_field, byte);
+                    const w: ir.Width = if (byte) .b8 else .b32;
+                    // xchg via 3 movs (dst ← src, src ← dst_old)
+                    try b.ops.append(a, .{ .xchg_op = .{ .a = md.rm, .b = regop, .w = w } });
                     return 1 + md.size;
                 }
                 if (byte and md.rm_is_reg and md.rm == .reg) md.rm = reg8(@intCast(@intFromEnum(md.rm.reg) & 7));
