@@ -651,6 +651,9 @@ pub const Cpu = struct {
                 const sign: u32 = if ((self.regs[0] & 0x8000_0000) != 0) 0xFFFF_FFFF else 0;
                 self.regs[2] = sign;
             },
+            .cwde => {
+                self.regs[0] = @bitCast(@as(i32, @as(i16, @bitCast(@as(u16, @truncate(self.regs[0]))))));
+            },
             .pushad => {
                 const esp0 = self.regs[4];
                 self.push(self.regs[0]); self.push(self.regs[1]); self.push(self.regs[2]); self.push(self.regs[3]);

@@ -117,7 +117,6 @@ pub fn main() !void {
             cpu.eip = ret;
             continue;
         }
-        if (dbg and steps > (max_steps - 60) and steps < max_steps - 1) std.debug.print("  TRACE_END[{d}] eip=0x{x:0>8} eax=0x{x} ecx=0x{x} edx=0x{x} esp=0x{x} ebp=0x{x}\n", .{ steps, cpu.eip, cpu.regs[0], cpu.regs[1], cpu.regs[2], cpu.regs[4], cpu.regs[5] });
         // chegou num stub de import?
         if (shimIndex(cpu.eip, imports.items.len)) |idx| {
             const imp = imports.items[idx];

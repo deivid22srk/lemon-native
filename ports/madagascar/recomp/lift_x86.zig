@@ -163,6 +163,10 @@ pub const Lifter = struct {
             const n = self.liftOneInner(a, b, off + 1, size16) catch |e| return e;
             return n + 1;
         }
+        if (op == 0xF0) { // lock: ignora o prefixo
+            const n = self.liftOneInner(a, b, off + 1, size16) catch |e| return e;
+            return n + 1;
+        }
 
         switch (op) {
             0x90 => { try b.ops.append(a, .nop); return 1; }, // nop (xchg eax,eax)
@@ -170,6 +174,7 @@ pub const Lifter = struct {
                 try b.ops.append(a, .{ .xchg = .{ .a = .eax, .b = reg32(@intCast(op - 0x90)) } });
                 return 1;
             },
+            0x98 => { try b.ops.append(a, .cwde); return 1; }, // cwde
             0x99 => { try b.ops.append(a, .cdq); return 1; }, // cdq
             0x9B => { try b.ops.append(a, .nop); return 1; }, // fwait
             0x9E => { try b.ops.append(a, .sahf); return 1; }, // sahf
@@ -344,9 +349,10 @@ pub const Lifter = struct {
                 if (b2 == 0x1F) { const md = try self.decodeModRM(off + 2); try b.ops.append(a, .nop); return 2 + md.size; }
                 // movzx/movsx r32, r/m8|16
                 if (b2 == 0xB6 or b2 == 0xB7 or b2 == 0xBE or b2 == 0xBF) {
-                    const md = try self.decodeModRM(off + 2);
+                    var md = try self.decodeModRM(off + 2);
                     const signed = (b2 == 0xBE or b2 == 0xBF);
                     const byte = (b2 == 0xB6 or b2 == 0xBE);
+                    if (byte and md.rm_is_reg and md.rm == .reg) md.rm = reg8(@intCast(@intFromEnum(md.rm.reg) & 7));
                     try b.ops.append(a, .{ .movzx = .{ .dst = reg32(md.reg_field), .src = md.rm, .signed = signed, .byte = byte } });
                     return 2 + md.size;
                 }
@@ -368,7 +374,8 @@ pub const Lifter = struct {
                 }
                 // setcc r/m8 (0F 90..9F)
                 if (b2 >= 0x90 and b2 <= 0x9F) {
-                    const md = try self.decodeModRM(off + 2);
+                    var md = try self.decodeModRM(off + 2);
+                    if (md.rm_is_reg and md.rm == .reg) md.rm = reg8(@intCast(@intFromEnum(md.rm.reg) & 7));
                     try b.ops.append(a, .{ .setcc = .{ .cc = b2 - 0x90, .dst = md.rm } });
                     return 2 + md.size;
                 }

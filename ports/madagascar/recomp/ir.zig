@@ -90,6 +90,8 @@ pub const Op = union(enum) {
     xchg_op: struct { a: Operand, b: Operand, w: Width = .b32 },
     /// edx:eax = sign-extend(eax)
     cdq,
+    /// eax = sign-extend(ax)
+    cwde,
     /// empilha/desempilha todos os registradores (pushad/popad)
     pushad,
     popad,
