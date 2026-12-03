@@ -40,6 +40,13 @@ pub const Lifter = struct {
     fn readDisp32(self: *const Lifter, off: usize) Error!i32 {
         return @bitCast(try self.read32(off));
     }
+    /// Lê um imediato de 16 bits (prefixo 0x66) ou 32 bits.
+    fn readImm(self: *const Lifter, size16: bool, off: usize) Error!u32 {
+        if (size16) {
+            return @as(u32, try self.read8(off)) | (@as(u32, try self.read8(off + 1)) << 8);
+        }
+        return self.read32(off);
+    }
 
     /// Decodifica o byte ModRM em `off`. Retorna operandos + tamanho consumido.
     pub fn decodeModRM(self: *const Lifter, off: usize) Error!ModRM {
@@ -182,17 +189,17 @@ pub const Lifter = struct {
             0xE9 => { const rel = try self.read32(off + 1); try b.ops.append(a, .{ .jmp = self.base_va +% @as(u32, @intCast(off)) +% 5 +% rel }); return 5; },
             0xEB => { const rel = try self.read8(off + 1); try b.ops.append(a, .{ .jmp = self.base_va +% @as(u32, @intCast(off)) +% 2 +% @as(u32, @bitCast(@as(i32, @as(i8, @bitCast(rel))))) }); return 2; },
             0xE8 => { const rel = try self.read32(off + 1); try b.ops.append(a, .{ .call = self.base_va +% @as(u32, @intCast(off)) +% 5 +% rel }); return 5; },
-            0x3D => { const imm = try self.read32(off + 1); try b.ops.append(a, .{ .cmp_imm = .{ .a = .eax, .imm = imm } }); return 5; },
-            0xA9 => { const imm = try self.read32(off + 1); try b.ops.append(a, .{ .bin = .{ .kind = .test_, .dst = .{ .reg = .eax }, .src = .{ .imm = imm } } }); return 5; }, // test eax, imm32
+            0x3D => { const imm = try self.readImm(size16, off + 1); try b.ops.append(a, .{ .cmp_imm = .{ .a = .eax, .imm = imm }, }); return 1 + if (size16) @as(usize, 2) else 4; },
+            0xA9 => { const imm = try self.readImm(size16, off + 1); try b.ops.append(a, .{ .bin = .{ .kind = .test_, .dst = .{ .reg = .eax }, .src = .{ .imm = imm }, .w = if (size16) .b16 else .b32 } }); return 1 + if (size16) @as(usize, 2) else 4; }, // test eax, imm32
             0xA8 => { const imm: u32 = try self.read8(off + 1); try b.ops.append(a, .{ .bin = .{ .kind = .test_, .dst = .{ .breg = .eax }, .src = .{ .imm = imm }, .w = .b8 } }); return 2; }, // test al, imm8
-            0x05 => { const imm = try self.read32(off + 1); try b.ops.append(a, .{ .add_imm = .{ .dst = .eax, .imm = imm } }); return 5; },
-            0x25 => { const imm = try self.read32(off + 1); try b.ops.append(a, .{ .bin = .{ .kind = .and_, .dst = .{ .reg = .eax }, .src = .{ .imm = imm } } }); return 5; }, // and eax,imm32
-            0x0D => { const imm = try self.read32(off + 1); try b.ops.append(a, .{ .bin = .{ .kind = .or_, .dst = .{ .reg = .eax }, .src = .{ .imm = imm } } }); return 5; }, // or eax,imm32
+            0x05 => { const imm = try self.readImm(size16, off + 1); try b.ops.append(a, .{ .bin = .{ .kind = .add, .dst = .{ .reg = .eax }, .src = .{ .imm = imm }, .w = if (size16) .b16 else .b32 } }); return 1 + if (size16) @as(usize, 2) else 4; },
+            0x25 => { const imm = try self.readImm(size16, off + 1); try b.ops.append(a, .{ .bin = .{ .kind = .and_, .dst = .{ .reg = .eax }, .src = .{ .imm = imm }, .w = if (size16) .b16 else .b32 } }); return 1 + if (size16) @as(usize, 2) else 4; }, // and eax,imm32
+            0x0D => { const imm = try self.readImm(size16, off + 1); try b.ops.append(a, .{ .bin = .{ .kind = .or_, .dst = .{ .reg = .eax }, .src = .{ .imm = imm }, .w = if (size16) .b16 else .b32 } }); return 1 + if (size16) @as(usize, 2) else 4; }, // or eax,imm32
             // adc/sbb eax, imm32 — com carry correto
-            0x15 => { const imm = try self.read32(off + 1); try b.ops.append(a, .{ .bin = .{ .kind = .adc, .dst = .{ .reg = .eax }, .src = .{ .imm = imm } } }); return 5; },
-            0x1D => { const imm = try self.read32(off + 1); try b.ops.append(a, .{ .bin = .{ .kind = .sbb, .dst = .{ .reg = .eax }, .src = .{ .imm = imm } } }); return 5; },
-            0x35 => { const imm = try self.read32(off + 1); try b.ops.append(a, .{ .bin = .{ .kind = .xor, .dst = .{ .reg = .eax }, .src = .{ .imm = imm } } }); return 5; }, // xor eax,imm32
-            0x2D => { const imm = try self.read32(off + 1); try b.ops.append(a, .{ .sub_imm = .{ .dst = .eax, .imm = imm } }); return 5; },
+            0x15 => { const imm = try self.readImm(size16, off + 1); try b.ops.append(a, .{ .bin = .{ .kind = .adc, .dst = .{ .reg = .eax }, .src = .{ .imm = imm }, .w = if (size16) .b16 else .b32 } }); return 1 + if (size16) @as(usize, 2) else 4; },
+            0x1D => { const imm = try self.readImm(size16, off + 1); try b.ops.append(a, .{ .bin = .{ .kind = .sbb, .dst = .{ .reg = .eax }, .src = .{ .imm = imm }, .w = if (size16) .b16 else .b32 } }); return 1 + if (size16) @as(usize, 2) else 4; },
+            0x35 => { const imm = try self.readImm(size16, off + 1); try b.ops.append(a, .{ .bin = .{ .kind = .xor, .dst = .{ .reg = .eax }, .src = .{ .imm = imm }, .w = if (size16) .b16 else .b32 } }); return 1 + if (size16) @as(usize, 2) else 4; }, // xor eax,imm32
+            0x2D => { const imm = try self.readImm(size16, off + 1); try b.ops.append(a, .{ .bin = .{ .kind = .sub, .dst = .{ .reg = .eax }, .src = .{ .imm = imm }, .w = if (size16) .b16 else .b32 } }); return 1 + if (size16) @as(usize, 2) else 4; },
             0x68 => { // push imm32 (ou imm16 com prefixo 0x66)
                 if (size16) {
                     const imm: u32 = (@as(u32, try self.read8(off + 1)) | (@as(u32, try self.read8(off + 2)) << 8));

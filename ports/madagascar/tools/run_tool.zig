@@ -110,7 +110,7 @@ pub fn main() !void {
             cpu.eip = ret;
             continue;
         }
-        if (dbg and steps > 542660 and steps < 543135) std.debug.print("  TRACE[{d}] eip=0x{x:0>8} eax=0x{x} esp=0x{x}\n", .{ steps, cpu.eip, cpu.regs[0], cpu.regs[4] });
+        if (steps > 543100 and steps < 543160) std.debug.print("  TRACE[{d}] eip=0x{x:0>8} eax=0x{x} esp=0x{x} ebp=0x{x}\n", .{ steps, cpu.eip, cpu.regs[0], cpu.regs[4], cpu.regs[5] });
         // chegou num stub de import?
         if (shimIndex(cpu.eip, imports.items.len)) |idx| {
             const imp = imports.items[idx];
