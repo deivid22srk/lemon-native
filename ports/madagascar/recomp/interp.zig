@@ -512,8 +512,9 @@ pub const Cpu = struct {
             } else switch (modrm) {
                 0xC0...0xC7 => { self.stSet(i, self.stGet(i) + self.stGet(0)); _ = self.fpop(); }, // faddp
                 0xC8...0xCF => { self.stSet(i, self.stGet(i) * self.stGet(0)); _ = self.fpop(); }, // fmulp
-                0xE0...0xE7 => { self.stSet(i, self.stGet(i) - self.stGet(0)); _ = self.fpop(); }, // fsubrp (DE E0+)
-                0xE8...0xEF => { self.stSet(i, self.stGet(0) - self.stGet(i)); _ = self.fpop(); }, // fsubp
+                0xD9 => { self.fcmpSet(self.stGet(0), self.stGet(1)); _ = self.fpop(); _ = self.fpop(); }, // fcompp
+                0xE0...0xE7 => { self.stSet(i, self.stGet(0) - self.stGet(i)); _ = self.fpop(); }, // fsubrp (DE E0+)
+                0xE8...0xEF => { self.stSet(i, self.stGet(i) - self.stGet(0)); _ = self.fpop(); }, // fsubp
                 0xF0...0xF7 => { self.stSet(i, self.stGet(0) / self.stGet(i)); _ = self.fpop(); }, // fdivrp
                 0xF8...0xFF => { self.stSet(i, self.stGet(i) / self.stGet(0)); _ = self.fpop(); }, // fdivp
                 else => {},
