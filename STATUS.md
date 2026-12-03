@@ -30,8 +30,12 @@ executa **~1.584.700 passos** (antes travava aos 543 mil) e chama **61 imports W
 pipeline D3D8 continua renderizando (`docs/screenshots/*-madagascar-replay.png`).
 
 ### Bloqueio atual
-A execução para num `call [edx+0x3c]` (`0x4f1eec`) — um objeto do engine cuja vtable
-ainda contém um ponteiro nulo. É mais init da RenderWare a destravar (incremental).
+A execução para em `0x4f1eec` (`call [edx+0x3c]`): o engine percorre uma lista
+encadeada cujo **nó-base** é `[0x631f00]`, inicializado por `0x4f1b50` (que chama o
+alocador de objetos em `0x4e2980`). O objeto resultante tem vtable nula em `+0x3c`,
+ou seja, **falta destravar esse subsistema de objetos do engine** (provável dependência
+de uma primitiva ainda não emulada — `VirtualAlloc`/heap com semântica real, ou o
+retorno de `0x4e2980`). Trabalho incremental: próximo passo é depurar `0x4e2980`.
 
 ### ⚠️ Nota de ambiente (disco)
 O volume `/workspaces` (loop de 32 GB) enche com o `.zig-cache`. Use
