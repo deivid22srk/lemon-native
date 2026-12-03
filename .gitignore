@@ -10,6 +10,11 @@ Madagascar_Win_Files_EN/
 !ports/_template/**/*.dll
 /Testea/
 
+# === Libs nativas gráficas (build artifacts, NÃO commitar) ===
+app/app/src/main/jniLibs/**/*.so
+*.so
+!ports/_template/**/*.so
+
 # === Builds e caches ===
 build/
 zig-out/
