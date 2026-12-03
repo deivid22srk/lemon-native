@@ -552,6 +552,7 @@ pub fn call(name: []const u8, cpu: *Cpu) Result {
         core.log.info("[guest] *** Direct3DCreate8 chamado pelo JOGO ***", .{});
         return r(0, args); // TODO: ligar ao DXVK real (gfx/dxvk.zig)
     }
+    if (eq(f, "SetThreadPriority") or eq(f, "GetThreadPriority")) return r(if (eq(f, "GetThreadPriority")) @as(u32, 0) else 1, args);
     if (eq(f, "ExitProcess") or eq(f, "TerminateProcess")) {
         core.log.warn("[guest] ExitProcess({d}) — o jogo encerrou (código {d})", .{ arg(cpu, 0), arg(cpu, 0) });
         return r(0, args);

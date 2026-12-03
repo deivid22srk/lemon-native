@@ -110,8 +110,6 @@ pub fn main() !void {
 
     std.debug.print("executando EntryPoint 0x{x:0>8} (max {d} passos)\n", .{ cpu.eip, max_steps });
     const dbg = std.posix.getenv("LEMON_DBG") != null;
-    var last_eip: u32 = 0;
-    var last_rva: u32 = 0;
     var steps: u64 = 0;
     var last_import: []const u8 = "";
     while (steps < max_steps) : (steps += 1) {
@@ -183,7 +181,7 @@ pub fn main() !void {
         }
         const rva = cpu.eip -% base;
         if (rva >= code.len) {
-            std.debug.print("EIP fora do .text: 0x{x:0>8} (prev=0x{x:0>8})\n", .{ cpu.eip, last_eip });
+            std.debug.print("EIP fora do .text: 0x{x:0>8}\n", .{cpu.eip});
             if (dbg) {
                 std.debug.print("--- CADEIA DE CHAMADAS (varredura da pilha) ---\n", .{});
                 var si: u32 = 0;
@@ -213,8 +211,6 @@ pub fn main() !void {
             std.debug.print("DEBUG call_ind: disp=0x{x} eff=0x{x} valor=0x{x}\n", .{ @as(u32, @bitCast(m.disp)), cpu.eff_addr_pub(m), cpu.mem.rd32(cpu.eff_addr_pub(m)) });
         }
         for (blk.ops.items) |op| cpu.exec(op);
-        last_eip = cpu.eip;
-        last_rva = cpu.eip -% base;
     }
 
     std.debug.print("passos: {d} | imports chamados: {d} únicos\n", .{ steps, hits.count() });
