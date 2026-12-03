@@ -240,6 +240,9 @@ pub fn call(name: []const u8, cpu: *Cpu) Result {
         return r(ov, args);
     }
     if (eq(f, "CreateMutexA")) { const h = next_handle; next_handle += 1; return r(h, args); }
+    if (eq(f, "CreateThread")) { const h = next_handle; next_handle += 1; return r(h, args); }
+    if (eq(f, "ResumeThread") or eq(f, "SuspendThread")) return r(0, args);
+    if (eq(f, "ExitThread") or eq(f, "TerminateThread")) return r(0, args);
     if (eq(f, "CreateSemaphoreA")) { const h = next_handle; next_handle += 1; return r(h, args); }
     if (eq(f, "ReleaseSemaphore") or eq(f, "WaitForSingleObject") or eq(f, "WaitForMultipleObjects")) return r(0, args);
     if (eq(f, "CreateEventA")) { const h = next_handle; next_handle += 1; return r(h, args); }
