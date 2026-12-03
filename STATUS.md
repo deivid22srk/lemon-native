@@ -40,6 +40,14 @@ init que leva ao loop principal. **Todos os 61 imports Win32 do caminho já est�
 implementados (0 pendentes)**; o bloqueio é 100% fidelidade do interpretador/init do
 engine. Próximo passo: rastrear a cadeia até `0x464a36` e destravar o que a impede.
 
+**Diagnóstico refinado (2ª rodada):** o crash é em `0x4f1dd0` (sistema de **eventos/
+input da RenderWare**), chamado de `0x4f358b` com `arg2 = [0x62d36c] = 0`. Esse global
+é a **câmera atual** da RenderWare, que deveria ter sido criada pelo init do engine
+(funções `0x4f3xxx`), mas nunca é. A função então percorre uma lista circular partindo
+de um ponteiro inválido (`[0x631f00]`) e chama uma vtable nula. O `heap` do guest está
+saudável (`heap_cur=0x20b8cc0`, sem colisão), e nenhum opcode do caminho está
+"unsupported". É init incremental do engine (câmera/frame), não um bug de shim.
+
 ### ⚠️ Nota de ambiente (disco)
 O volume `/workspaces` (loop de 32 GB) enche com o `.zig-cache`. Use
 `ZIG_LOCAL_CACHE_DIR=/tmp/zig-local-cache ZIG_GLOBAL_CACHE_DIR=/tmp/zig-global-cache`
