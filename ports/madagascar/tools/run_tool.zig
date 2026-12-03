@@ -183,7 +183,7 @@ pub fn main() !void {
         }
         const rva = cpu.eip -% base;
         if (rva >= code.len) {
-            std.debug.print("EIP fora do .text: 0x{x:0>8} (prev=0x{x:0>8} op=0x{x:0>2})\n", .{ cpu.eip, last_eip, if (last_rva < code.len) code[last_rva] else 0 });
+            std.debug.print("EIP fora do .text: 0x{x:0>8} (prev=0x{x:0>8})\n", .{ cpu.eip, last_eip });
             if (dbg) {
                 std.debug.print("--- CADEIA DE CHAMADAS (varredura da pilha) ---\n", .{});
                 var si: u32 = 0;
