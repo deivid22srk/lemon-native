@@ -136,6 +136,24 @@ D3D9 no DXVK):
 
 ---
 
+## 2026-12-03 — Camada gráfica nativa no APK (DXVK 2.6 + SDL2 aarch64)
+
+O APK gerado pela CI agora contém **toda a camada gráfica nativa do Madagascar**:
+```
+lib/arm64-v8a/libdxvk_d3d8.so        (1.2M, exporta Direct3DCreate8)
+lib/arm64-v8a/libdxvk_d3d9.so        (3.4M)
+lib/arm64-v8a/libdxvk_dxgi.so        (2.4M)
+lib/arm64-v8a/libSDL2.so             (1.5M)
+lib/arm64-v8a/liblemon_madagascar.so (2.6M, o port)
+```
+- **Run verde:** https://github.com/deivid22srk/lemon-native/actions/runs/47001308418
+- APK 57 MB, sha256 `72a2ec2f14d406751a015c239dcd5682…`
+- O CI compila o SDL2 cross + DXVK 2.6 aarch64 (cache em `/opt/lemon-gfx`) e empacota
+  em `jniLibs/arm64-v8a` (nomes sem versão). Ver `third_party/ANDROID-GFX-LIBS.md`.
+- **M4 (render) comprovado** em host: D3D8 → DXVK 2.6 → Vulkan (ver `docs/RENDER.md`).
+
+---
+
 ## 2026-12-02 — M3 avançando: cobertura do lifter **96.8%**
 
 - `zig build coverage -- <Game.exe>` mede bytes cobertos a partir do entry.
