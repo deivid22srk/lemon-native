@@ -530,7 +530,7 @@ pub const Lifter = struct {
                     return 1 + md.size;
                 }
                 if (byte and md.rm_is_reg and md.rm == .reg) md.rm = reg8(@intCast(@intFromEnum(md.rm.reg) & 7));
-                const w: ir.Width = if (byte) .b8 else .b32;
+                const w: ir.Width = if (byte) .b8 else if (size16) .b16 else .b32;
                 const regop = regFieldOp(md.reg_field, byte);
                 if (op == 0x84 or op == 0x85) {
                     try b.ops.append(a, .{ .bin = .{ .kind = .test_, .dst = md.rm, .src = regop, .w = w } });
