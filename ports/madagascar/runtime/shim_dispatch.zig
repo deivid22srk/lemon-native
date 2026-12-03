@@ -151,7 +151,12 @@ pub fn call(name: []const u8, cpu: *Cpu) Result {
     const args = argCount(f);
 
     if (eq(f, "GetTickCount") or eq(f, "timeGetTime")) return r(getTick(), args);
-    if (eq(f, "GetCurrentProcessId") or eq(f, "GetCurrentThreadId")) return r(1, args);
+    if (eq(f, "timeBeginPeriod") or eq(f, "timeEndPeriod")) return r(0, args); // TIMERR_NOERROR
+    if (eq(f, "timeGetDevCaps")) {
+        const p = arg(cpu, 0);
+        if (valid(cpu, p, 8)) { wr(cpu, p, 1); wr(cpu, p + 4, 1000); } // wPeriodMin/Max
+        return r(0, args);
+    }    if (eq(f, "GetCurrentProcessId") or eq(f, "GetCurrentThreadId")) return r(1, args);
     if (eq(f, "GetModuleHandleA") or eq(f, "GetModuleHandleW")) return r(0x00400000, args);
     if (eq(f, "GetCommandLineA")) {
         // O CRT parseia argv a partir desta string; devolver o início da imagem
@@ -235,6 +240,9 @@ pub fn call(name: []const u8, cpu: *Cpu) Result {
         return r(ov, args);
     }
     if (eq(f, "CreateMutexA")) { const h = next_handle; next_handle += 1; return r(h, args); }
+    if (eq(f, "CreateSemaphoreA")) { const h = next_handle; next_handle += 1; return r(h, args); }
+    if (eq(f, "ReleaseSemaphore") or eq(f, "WaitForSingleObject") or eq(f, "WaitForMultipleObjects")) return r(0, args);
+    if (eq(f, "CreateEventA")) { const h = next_handle; next_handle += 1; return r(h, args); }
     if (eq(f, "GetSystemTimeAsFileTime")) {
         // FILETIME (100ns desde 1601). Aproximação monotônica.
         const p = arg(cpu, 0);

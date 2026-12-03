@@ -110,7 +110,6 @@ pub fn main() !void {
 
     std.debug.print("executando EntryPoint 0x{x:0>8} (max {d} passos)\n", .{ cpu.eip, max_steps });
     const dbg = std.posix.getenv("LEMON_DBG") != null;
-    var ret_watch: u32 = 0;
     var steps: u64 = 0;
     var last_import: []const u8 = "";
     while (steps < max_steps) : (steps += 1) {
@@ -212,14 +211,7 @@ pub fn main() !void {
             std.debug.print("DEBUG call_ind: disp=0x{x} eff=0x{x} valor=0x{x}\n", .{ @as(u32, @bitCast(m.disp)), cpu.eff_addr_pub(m), cpu.mem.rd32(cpu.eff_addr_pub(m)) });
         }
         for (blk.ops.items) |op| cpu.exec(op);
-        if (dbg and cpu.eip == 0x0055b0d4 and ret_watch == 0) {
-            ret_watch = cpu.regs[4];
-            std.debug.print("RETWATCH slot=0x{x:0>8} val=0x{x:0>8}\n", .{ ret_watch, cpu.mem.rd32(ret_watch) });
-        }
-        if (dbg and ret_watch != 0 and cpu.mem.rd32(ret_watch) != 0x004d7c45 and cpu.mem.rd32(ret_watch) != 0) {
-            std.debug.print("RETWATCH mudou 0x{x:0>8}: 0x{x:0>8} (eip=0x{x:0>8})\n", .{ ret_watch, cpu.mem.rd32(ret_watch), cpu.eip });
-            ret_watch = 0;
-        }
+        if (dbg and steps > 1584430 and steps < 1584494) std.debug.print("T {d} 0x{x:0>8} op=0x{x:0>2} esp=0x{x}\n", .{ steps, cpu.eip, code[rva], cpu.regs[4] });
     }
 
     std.debug.print("passos: {d} | imports chamados: {d} únicos\n", .{ steps, hits.count() });
