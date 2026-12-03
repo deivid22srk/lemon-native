@@ -17,13 +17,18 @@ pub const FS_BASE: u32 = 0x0030_0000;
 fn addSegBase(ops: []ir.Op, base: u32) void {
     for (ops) |*op| {
         switch (op.*) {
-            .bin => |*b| addSegOperand(&b.dst, base),
+            .bin => |*b| { addSegOperand(&b.dst, base); addSegOperand(&b.src, base); },
             .incdec => |*d| addSegOperand(&d.dst, base),
             .shift => |*s| addSegOperand(&s.dst, base),
             .unary => |*u| addSegOperand(&u.dst, base),
             .muldiv => |*m| addSegOperand(&m.src, base),
             .movzx => |*m| addSegOperand(&m.src, base),
             .push_op => |*o| addSegOperand(o, base),
+            .call_ind => |*o| addSegOperand(o, base),
+            .jmp_ind => |*o| addSegOperand(o, base),
+            .cmov => |*c| addSegOperand(&c.src, base),
+            .fpu => |*f| { if (f.mem) |*m| { if (m.base == null and m.index == null) m.disp +%= @bitCast(base); } },
+            .setcc => |*s| addSegOperand(&s.dst, base),
             else => {},
         }
     }

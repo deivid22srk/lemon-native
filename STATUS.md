@@ -32,11 +32,13 @@ pipeline D3D8 continua renderizando (`docs/screenshots/*-madagascar-replay.png`)
 
 ### Bloqueio atual
 A execução para em `0x4f1eec` (`call [edx+0x3c]`): o engine percorre uma lista
-encadeada cujo **nó-base** é `[0x631f00]`, inicializado por `0x4f1b50` (que chama o
-alocador de objetos em `0x4e2980`). O objeto resultante tem vtable nula em `+0x3c`,
-ou seja, **falta destravar esse subsistema de objetos do engine** (provável dependência
-de uma primitiva ainda não emulada — `VirtualAlloc`/heap com semântica real, ou o
-retorno de `0x4e2980`). Trabalho incremental: próximo passo é depurar `0x4e2980`.
+encadeada cujo **nó-base** é `[0x631f00]`, e o "runtime" do engine (`[0x62ac18]`) é
+um objeto cujo **vtable (`[obj]`) é nula**. Esse objeto é criado/instalado pela
+cadeia de init do engine `0x464a72 → 0x462bc0 → {0x4d81f0 (cria), 0x4d8300 (instala
+vtable 0x62aae8), 0x4d85e0}`, que **ainda não é alcançada** — o jogo trava antes, no
+init que leva ao loop principal. **Todos os 61 imports Win32 do caminho já estão
+implementados (0 pendentes)**; o bloqueio é 100% fidelidade do interpretador/init do
+engine. Próximo passo: rastrear a cadeia até `0x464a36` e destravar o que a impede.
 
 ### ⚠️ Nota de ambiente (disco)
 O volume `/workspaces` (loop de 32 GB) enche com o `.zig-cache`. Use
