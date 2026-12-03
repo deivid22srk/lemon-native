@@ -74,6 +74,8 @@ pub const Op = union(enum) {
     ret_n: u16,
     /// leave (esp = ebp; pop ebp)
     leave,
+    /// enter imm16, imm8 (cria frame de pilha)
+    enter: struct { frame: u16, nesting: u8 },
     /// empilha/desempilha EFLAGS
     pushfd,
     popfd,

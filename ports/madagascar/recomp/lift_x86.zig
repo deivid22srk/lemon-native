@@ -184,6 +184,13 @@ pub const Lifter = struct {
             0x9C => { try b.ops.append(a, .pushfd); return 1; }, // pushfd
             0x9D => { try b.ops.append(a, .popfd); return 1; }, // popfd
             0xC9 => { try b.ops.append(a, .leave); return 1; }, // leave
+            0xC8 => { // enter imm16, imm8
+                const frame = std.mem.readInt(u16, self.code[off + 1 ..][0..2], .little);
+                if (off + 4 > self.code.len) return error.Truncated;
+                const nesting = try self.read8(off + 3);
+                try b.ops.append(a, .{ .enter = .{ .frame = frame, .nesting = nesting } });
+                return 4;
+            },
             0x60 => { try b.ops.append(a, .pushad); return 1; },
             0x61 => { try b.ops.append(a, .popad); return 1; },
             0xC3 => { try b.ops.append(a, .ret); return 1; }, // ret

@@ -621,6 +621,20 @@ pub const Cpu = struct {
             .ret => self.eip = self.pop(),
             .ret_n => |n| { self.eip = self.pop(); self.regs[4] +%= n; },
             .leave => { self.regs[4] = self.regs[5]; self.regs[5] = self.pop(); },
+            .enter => |e| {
+                self.push(self.regs[5]);
+                const frame_top = self.regs[4];
+                if (e.nesting > 0) {
+                    var i: u8 = 1;
+                    while (i < e.nesting) : (i += 1) {
+                        self.regs[5] -%= 4;
+                        self.push(self.mem.rd32(self.regs[5]));
+                    }
+                    self.push(frame_top);
+                }
+                self.regs[5] = frame_top;
+                self.regs[4] -%= e.frame;
+            },
             .pushfd => { const f: u32 = (if (self.cf) @as(u32, 1) else 0) | (if (self.zf) @as(u32, 0x40) else 0) | (if (self.sf) @as(u32, 0x80) else 0); self.push(f | 0x202); },
             .popfd => { const f = self.pop(); self.cf = (f & 1) != 0; self.zf = (f & 0x40) != 0; self.sf = (f & 0x80) != 0; },
             .sahf => {
