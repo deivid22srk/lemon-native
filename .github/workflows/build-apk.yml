@@ -105,11 +105,13 @@ jobs:
               -DCMAKE_INSTALL_PREFIX=/opt/sdl2-android -DSDL_SHARED=ON -DSDL_STATIC=ON -DSDL_TESTS=OFF
             cmake --build /tmp/SDL2/build-android -j"$(nproc)" && cmake --install /tmp/SDL2/build-android
             # DXVK 2.6
-            git clone --recursive --depth 1 --branch v2.6 https://github.com/doitsujin/dxvk /tmp/dxvk2
+            git clone --depth 1 --branch v2.6 https://github.com/doitsujin/dxvk /tmp/dxvk2
+            git -C /tmp/dxvk2 submodule update --init --recursive --depth 1
             export PKG_CONFIG_LIBDIR=/opt/sdl2-android/lib/pkgconfig CFLAGS=-I/opt/sdl2-android/include CXXFLAGS=-I/opt/sdl2-android/include LDFLAGS=-L/opt/sdl2-android/lib
             sed "s#/opt/ndk/android-ndk-r28b#${{ steps.ndk.outputs.dir }}#" third_party/dxvk-android-aarch64.ini > /tmp/cross.ini
-            meson setup /tmp/dxvk2/build-android --cross-file /tmp/cross.ini --buildtype release -Ddxvk_native_wsi=sdl2
-            ninja -C /tmp/dxvk2/build-android
+            ( cd /tmp/dxvk2 && \
+              meson setup build-android --cross-file /tmp/cross.ini --buildtype release -Ddxvk_native_wsi=sdl2 && \
+              ninja -C build-android )
             mkdir -p /opt/lemon-gfx/arm64-v8a
             cp /tmp/dxvk2/build-android/src/d3d8/libdxvk_d3d8.so.0.* /opt/lemon-gfx/arm64-v8a/libdxvk_d3d8.so
             cp /tmp/dxvk2/build-android/src/d3d9/libdxvk_d3d9.so.0.* /opt/lemon-gfx/arm64-v8a/libdxvk_d3d9.so
