@@ -24,7 +24,7 @@
 struct RS { DWORD state, value; };
 static const RS kRenderStates[] = {
     {D3DRS_ZENABLE, TRUE}, {D3DRS_ZWRITEENABLE, TRUE}, {D3DRS_SHADEMODE, 2 /*D3DSHADE_GOURAUD*/},
-    {D3DRS_ZFUNC, 4 /*D3DCMP_LESSEQUAL*/}, {D3DRS_CULLMODE, 2 /*D3DCULL_CCW*/},
+    {D3DRS_ZFUNC, 4 /*D3DCMP_LESSEQUAL*/}, {D3DRS_CULLMODE, 2 /*D3DCULL_CCW (igual ao jogo)*/},
     {D3DRS_FILLMODE, 3 /*D3DFILL_SOLID*/}, {D3DRS_LIGHTING, FALSE}, {D3DRS_COLORVERTEX, TRUE},
     {D3DRS_DIFFUSEMATERIALSOURCE, 1}, {D3DRS_SPECULARMATERIALSOURCE, 2}, {D3DRS_AMBIENTMATERIALSOURCE, 0},
     {D3DRS_EMISSIVEMATERIALSOURCE, 0}, {D3DRS_ALPHABLENDENABLE, FALSE}, {D3DRS_ALPHATESTENABLE, FALSE},
@@ -111,10 +111,10 @@ int main(int, char**) {
     void* p = nullptr;
     if (SUCCEEDED(vb->Lock(0, 0, (BYTE**)&p, 0))) {
       Vtx* v = (Vtx*)p;
-      // triângulo cobrindo a tela (coordenadas já em clip space)
+      // triângulo cobrindo a tela; winding horário (CW) p/ passar D3DCULL_CCW
       v[0] = { 0.0f,  0.8f, 0.5f, D3DCOLOR_XRGB(255, 60, 60) };
-      v[1] = { 0.8f, -0.8f, 0.5f, D3DCOLOR_XRGB(60, 255, 60) };
-      v[2] = {-0.8f, -0.8f, 0.5f, D3DCOLOR_XRGB(60, 60, 255) };
+      v[1] = {-0.8f, -0.8f, 0.5f, D3DCOLOR_XRGB(60, 60, 255) };
+      v[2] = { 0.8f, -0.8f, 0.5f, D3DCOLOR_XRGB(60, 255, 60) };
       vb->Unlock();
     }
     printf("D3D8: CreateVertexBuffer OK (usage 0x20A, FVF 0x%x)\n", FVF);

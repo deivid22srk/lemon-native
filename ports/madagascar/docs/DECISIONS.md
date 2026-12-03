@@ -21,6 +21,26 @@ Status possíveis: `proposto`, `em medição`, `decidido`, `revisitar`.
   `src/util/meson.build` exige `dxvk_platform` ∈ {windows, linux} → cross-file reporta
   `system='linux'` (Android é Linux).
 
+### D1b — Como o jogo alcança o DXVK (chave: interpretador é host x86_64)
+
+- **Contexto:** o `Game.exe` é **PE i386**. O host de dev (Codespace) é **x86_64 sem
+  multilib i386** → não dá para *linkar* o jogo ao DXVK i386 (não há `libc6-dev-i386`
+  nem Vulkan i386). Mas o interpretador roda o código i386 **dentro** de um processo
+  x86_64 de 32 bits lógicos.
+- **Decisão:** os ponteiros do guest (32 bits) são **endereços baixos** válidos no
+  processo host. Então os **objetos COM-sombra** (`gfx/com.zig`+`gfx/shadow.zig`)
+  interceptam cada método D3D8 e podem ser trocados por chamadas ao **DXVK x86_64
+  real** carregado no mesmo processo (`gfx/dxvk.zig`, `dlopen("libdxvk_d3d8.so")`).
+  A memória do guest (4 GB mapeados no início) é acessível ao DXVK como ponteiros
+  normais → sem marshalling de dados, só de vtables.
+- **Alternativa descartada:** emulação x86 (wine/box86) para rodar um `Game.exe`
+  i386 contra DXVK i386 — viola o DECISIONS D9 (sem emulação de SO).
+- **Status:** `em medição` — capturamos 199 chamadas D3D8 reais do jogo e o replay
+  fiel (`gfx/replay_madagascar.cpp`) renderiza sobre o DXVK real. Falta trocar os
+  thunks-sombra pela chamada direta ao DXVK dentro do interpretador.
+- **Evidência:** `docs/d3d8-jogo-calls.txt`, `docs/D3D8-PIPELINE.md`,
+  `docs/screenshots/*-madagascar-replay*.png`.
+
 ## D2 — Áudio: DirectSound → SDL
 
 - **Contexto:** imports `DSOUND.dll` + `binkw32.dll` (`_BinkOpenDirectSound@4`) + `.rws`.

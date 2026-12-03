@@ -59,10 +59,27 @@ rodando sobre o **DXVK 2.6 nativo** (`libdxvk_d3d8.so`, que internamente usa o D
 ```bash
 export DISPLAY=:99 XDG_RUNTIME_DIR=/tmp/xdg \
        VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json DXVK_WSI_DRIVER=SDL2
-export LD_LIBRARY_PATH=/tmp/dxvk2/build-host/src/{d3d8,d3d9,dxgi,d3d11}
+export LD_LIBRARY_PATH=/tmp/dxvk2-host/src/{d3d8,d3d9,dxgi,d3d11}
 bash scripts/build-render-d3d8.sh
 bash scripts/render-d3d8.sh /tmp/lemon-d3d8-test 3 d3d8-clear-animado
 ```
+
+## Replay FIEL do pipeline do Madagascar ✅
+
+`gfx/replay_madagascar.cpp` usa a **API D3D8 exata do jogo** e reproduz a **sequência
+capturada do próprio `Game.exe`** (ver `docs/D3D8-PIPELINE.md` /
+`docs/d3d8-jogo-calls.txt`) sobre o DXVK real:
+
+```bash
+bash scripts/build-replay-madagascar.sh
+bash scripts/render-d3d8.sh /tmp/lemon-madagascar-replay 4 madagascar-replay
+```
+
+Comandos do jogo reproduzidos: `GetAdapterCount/GetAdapterIdentifier/GetAdapterDisplayMode/
+GetAdapterModeCount/GetDeviceCaps/CheckDeviceMultiSampleType`, **`CreateDevice` com os
+parâmetros reais** (1024×768 X8R8G8B8 + depth D24S8, behavior `SOFTWARE_VERTEXPROCESSING`),
+`GetRenderTarget/GetDepthStencilSurface`, `CreateVertexBuffer/CreateIndexBuffer`, os
+**31 `SetRenderState` reais**, `SetTextureStageState`, `DrawPrimitive`, `Present`.
 
 **Achado (pegadinha do D3D8/DXVK):** em modo janela o DXVK **só** aceita
 `FullScreen_PresentationInterval = D3DPRESENT_INTERVAL_DEFAULT` (0). Qualquer outro valor
