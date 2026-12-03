@@ -27,6 +27,7 @@ pub const BinKind = enum(u8) { add, sub, and_, or_, xor, cmp, mov, test_, lea, i
 pub const ShiftKind = enum(u8) { shl, shr, sar };
 /// Operações unárias (not = ~x, neg = -x). Ambas definem flags ZF/SF.
 pub const UnaryKind = enum(u8) { not_, neg };
+pub const MulDivKind = enum(u8) { mul, imul, div, idiv };
 
 pub const Op = union(enum) {
     /// reg = imm
@@ -53,10 +54,14 @@ pub const Op = union(enum) {
     /// operação); se `mem` != null, é a forma de memória (fld/fstp/fadd m32/m64…),
     /// senão a forma de registrador (st(0)..st(7) via `reg`).
     fpu: struct { op: u8, modrm: u8, mem: ?Mem = null },
+    /// mul/div/imul/idiv (grupo 3): EDX:EAX (ou DX:AX) = produto/divisão.
+    muldiv: struct { kind: MulDivKind, src: Operand, w: Width = .b32 },
     /// não faz nada
     nop,
     /// jmp relativo (destino absoluto do guest)
     jmp: u32,
+    /// jecxz rel (salta se ECX == 0)
+    jecxz: u32,
     /// call relativo
     call: u32,
     /// ret

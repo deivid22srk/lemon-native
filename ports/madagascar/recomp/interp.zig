@@ -43,21 +43,22 @@ pub const Cpu = struct {
         return v;
     }
     fn fswSet(self: *Cpu, base: u16) void {
-        self.fsw = (base & 0x3F) | (@as(u16, self.ftop) << 11);
+        // Preserva os condition codes C0-C3 (mask 0x4700) e define TOP (bits 11-13).
+        self.fsw = (base & 0x4700) | (@as(u16, self.ftop) << 11);
     }
     /// Define C0/C2/C3 a partir de uma comparação (como o x87 faz).
     fn fcmpSet(self: *Cpu, a: f64, b: f64) void {
         var c: u16 = 0;
         if (std.math.isNan(a) or std.math.isNan(b)) {
-            c = 0x0100; // C0=1, C2=1, C3=1 (unordered)
+            c = 0x4500; // C0=C2=C3=1 (unordered)
         } else if (a > b) {
             c = 0;
         } else if (a < b) {
-            c = 0x0100;
+            c = 0x0100; // C0=1
         } else {
-            c = 0x4000;
+            c = 0x4000; // C3=1
         }
-        self.fsw = (self.fsw & ~@as(u16, 0x4500)) | c | (@as(u16, self.ftop) << 11);
+        self.fsw = (self.fsw & ~@as(u16, 0x4700)) | c | (@as(u16, self.ftop) << 11);
     }
 
     fn g(self: *Cpu, r: ir.Reg) u32 {
@@ -196,8 +197,86 @@ pub const Cpu = struct {
 
     /// FPU x87 — subconjunto sólido usado pela RenderWare (ver docs/RUNTIME.md).
     /// `op` = D8..DF; `reg` = campo reg do ModRM; `mem` != null = forma de memória.
-    /// FPU x87 — subconjunto sólido usado pela RenderWare. A forma (mem/registrador)
-    /// e a operação dependem do byte ModRM completo.
+    /// mul/imul/div/idiv (grupo 3). Resultado em EDX:EAX (ou DX:AX p/ 16 bits).
+    fn execMulDiv(self: *Cpu, kind: ir.MulDivKind, src_op: ir.Operand, w: ir.Width) void {
+        const a = self.readOpW(src_op, w);
+        switch (w) {
+            .b8 => {
+                const al: u8 = @truncate(self.regs[0]);
+                switch (kind) {
+                    .mul, .imul => {
+                        const prod: u16 = @as(u16, al) *% @as(u8, @truncate(a));
+                        self.regs[0] = (self.regs[0] & 0xFFFF_FF00) | (prod & 0xFF);
+                        self.regs[0] = (self.regs[0] & 0xFFFF_00FF) | ((@as(u32, prod >> 8) & 0xFF) << 8); // AH
+                    },
+                    .div, .idiv => {
+                        const ax: u16 = @truncate(self.regs[0]);
+                        const d: u8 = @truncate(a);
+                        if (d != 0) {
+                            const q = ax / d;
+                            const r = ax % d;
+                            self.regs[0] = (self.regs[0] & 0xFFFF_FF00) | @as(u32, q);
+                            self.regs[0] = (self.regs[0] & 0xFFFF_00FF) | (@as(u32, r) << 8);
+                        }
+                    },
+                }
+            },
+            .b16 => {
+                const ax: u16 = @truncate(self.regs[0]);
+                switch (kind) {
+                    .mul, .imul => {
+                        const prod: u32 = @as(u32, ax) *% @as(u16, @truncate(a));
+                        self.regs[0] = (self.regs[0] & 0xFFFF_0000) | (prod & 0xFFFF);
+                        self.regs[2] = (self.regs[2] & 0xFFFF_0000) | (prod >> 16);
+                    },
+                    .div, .idiv => {
+                        const dx: u16 = @truncate(self.regs[2]);
+                        const d: u16 = @truncate(a);
+                        const dividend: u32 = (@as(u32, dx) << 16) | ax;
+                        if (d != 0) {
+                            self.regs[0] = (self.regs[0] & 0xFFFF_0000) | (dividend / d);
+                            self.regs[2] = (self.regs[2] & 0xFFFF_0000) | (dividend % d);
+                        }
+                    },
+                }
+            },
+            .b32 => {
+                switch (kind) {
+                    .mul => {
+                        const prod: u64 = @as(u64, self.regs[0]) * @as(u64, a);
+                        self.regs[0] = @truncate(prod);
+                        self.regs[2] = @truncate(prod >> 32);
+                    },
+                    .imul => {
+                        const sa: i64 = @as(i32, @bitCast(self.regs[0]));
+                        const sb: i64 = @as(i32, @bitCast(a));
+                        const prod: i64 = sa *% sb;
+                        self.regs[0] = @bitCast(@as(i32, @truncate(prod)));
+                        self.regs[2] = @bitCast(@as(i32, @truncate(prod >> 32)));
+                    },
+                    .div => {
+                        if (a != 0) {
+                            const dividend: u64 = (@as(u64, self.regs[2]) << 32) | self.regs[0];
+                            self.regs[0] = @truncate(dividend / a);
+                            self.regs[2] = @truncate(dividend % a);
+                        }
+                    },
+                    .idiv => {
+                        if (a != 0) {
+                            const dividend: i64 = @bitCast((@as(u64, self.regs[2]) << 32) | self.regs[0]);
+                            const d: i64 = @as(i32, @bitCast(a));
+                            const q = @divTrunc(dividend, d);
+                            const r = @rem(dividend, d);
+                            self.regs[0] = @bitCast(@as(i32, @truncate(q)));
+                            self.regs[2] = @bitCast(@as(i32, @truncate(r)));
+                        }
+                    },
+                }
+            },
+        }
+    }
+
+    /// FPU x87 — subconjunto sólido usado pela RenderWare. A forma (mem/registrador)    /// e a operação dependem do byte ModRM completo.
     fn execFpu(self: *Cpu, op: u8, modrm: u8, mem_opt: ?ir.Mem) void {
         const mod: u2 = @intCast(modrm >> 6);
         const reg: u3 = @intCast((modrm >> 3) & 7);
@@ -499,8 +578,7 @@ pub const Cpu = struct {
                 self.writeOpW(s.dst, r, s.w);
                 self.setFlagsArithW(r, s.w);
             },
-            .unary => |u| {
-                const mask: u32 = switch (u.w) { .b8 => 0xFF, .b16 => 0xFFFF, .b32 => 0xFFFF_FFFF };
+            .unary => |u| {                const mask: u32 = switch (u.w) { .b8 => 0xFF, .b16 => 0xFFFF, .b32 => 0xFFFF_FFFF };
                 const v = self.readOpW(u.dst, u.w);
                 const r: u32 = switch (u.kind) {
                     .not_ => (~v) & mask,
@@ -511,8 +589,10 @@ pub const Cpu = struct {
                 self.setFlagsArithW(r, u.w);
             },
             .nop => {},
+            .muldiv => |m| self.execMulDiv(m.kind, m.src, m.w),
             .fpu => |f| self.execFpu(f.op, f.modrm, f.mem),
             .jmp => |t| self.eip = t,
+            .jecxz => |t| { if (self.regs[1] == 0) self.eip = t; },
             .call => |t| { self.push(self.eip); self.eip = t; },
             .ret => self.eip = self.pop(),
             .ret_n => |n| { self.eip = self.pop(); self.regs[4] +%= n; },
@@ -540,13 +620,21 @@ pub const Cpu = struct {
                 self.regs[2] = sign;
             },
             .pushad => {
-                const order = [_]usize{ 0, 1, 2, 3, 4, 5, 6, 7 }; // eax..edi
-                var i: usize = 0;
-                while (i < order.len) : (i += 1) self.push(self.regs[order[i]]);
+                const esp0 = self.regs[4];
+                self.push(self.regs[0]); self.push(self.regs[1]); self.push(self.regs[2]); self.push(self.regs[3]);
+                self.push(esp0);         // ESP no início do pushad
+                self.push(self.regs[5]); self.push(self.regs[6]); self.push(self.regs[7]);
             },
             .popad => {
-                var i: usize = 8;
-                while (i > 0) { i -= 1; self.regs[i] = self.pop(); }
+                // Ordem: EDI,ESI,EBP,(ESP ignorado),EBX,EDX,ECX,EAX.
+                self.regs[7] = self.pop();
+                self.regs[6] = self.pop();
+                self.regs[5] = self.pop();
+                _ = self.pop(); // descarta o ESP salvo (não restaura o ESP)
+                self.regs[3] = self.pop();
+                self.regs[2] = self.pop();
+                self.regs[1] = self.pop();
+                self.regs[0] = self.pop();
             },
             .setcc => |s| {
                 const v: u32 = if (self.cond(s.cc)) 1 else 0;

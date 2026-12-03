@@ -188,6 +188,12 @@ pub const Lifter = struct {
             },
             0xE9 => { const rel = try self.read32(off + 1); try b.ops.append(a, .{ .jmp = self.base_va +% @as(u32, @intCast(off)) +% 5 +% rel }); return 5; },
             0xEB => { const rel = try self.read8(off + 1); try b.ops.append(a, .{ .jmp = self.base_va +% @as(u32, @intCast(off)) +% 2 +% @as(u32, @bitCast(@as(i32, @as(i8, @bitCast(rel))))) }); return 2; },
+            0xE3 => { // jecxz rel8
+                const rel: i8 = @bitCast(try self.read8(off + 1));
+                const target = self.base_va +% @as(u32, @intCast(off)) +% 2 +% @as(u32, @bitCast(@as(i32, rel)));
+                try b.ops.append(a, .{ .jecxz = @intCast(target) });
+                return 2;
+            },
             0xE8 => { const rel = try self.read32(off + 1); try b.ops.append(a, .{ .call = self.base_va +% @as(u32, @intCast(off)) +% 5 +% rel }); return 5; },
             0x3D => { const imm = try self.readImm(size16, off + 1); try b.ops.append(a, .{ .cmp_imm = .{ .a = .eax, .imm = imm }, }); return 1 + if (size16) @as(usize, 2) else 4; },
             0xA9 => { const imm = try self.readImm(size16, off + 1); try b.ops.append(a, .{ .bin = .{ .kind = .test_, .dst = .{ .reg = .eax }, .src = .{ .imm = imm }, .w = if (size16) .b16 else .b32 } }); return 1 + if (size16) @as(usize, 2) else 4; }, // test eax, imm32
@@ -391,7 +397,14 @@ pub const Lifter = struct {
                     try b.ops.append(a, .{ .unary = .{ .kind = kind, .dst = md.rm, .w = w } });
                     return 1 + md.size;
                 }
-                // mul/imul/div/idiv: semântica pendente; sincroniza o tamanho
+                // mul/imul/div/idiv (F7 /4../7)
+                if (md.reg_field >= 4) {
+                    const kind: ir.MulDivKind = switch (md.reg_field) {
+                        4 => .mul, 5 => .imul, 6 => .div, 7 => .idiv, else => unreachable,
+                    };
+                    try b.ops.append(a, .{ .muldiv = .{ .kind = kind, .src = md.rm, .w = w } });
+                    return 1 + md.size;
+                }
                 try b.ops.append(a, .nop);
                 return 1 + md.size;
             },
@@ -409,7 +422,14 @@ pub const Lifter = struct {
                     try b.ops.append(a, .{ .unary = .{ .kind = kind, .dst = md.rm, .w = .b8 } });
                     return 1 + md.size;
                 }
-                // mul/div byte: sincroniza o tamanho
+                // mul/imul/div/idiv byte (F6 /4../7)
+                if (md.reg_field >= 4) {
+                    const kind: ir.MulDivKind = switch (md.reg_field) {
+                        4 => .mul, 5 => .imul, 6 => .div, 7 => .idiv, else => unreachable,
+                    };
+                    try b.ops.append(a, .{ .muldiv = .{ .kind = kind, .src = md.rm, .w = .b8 } });
+                    return 1 + md.size;
+                }
                 try b.ops.append(a, .nop);
                 return 1 + md.size;
             },
