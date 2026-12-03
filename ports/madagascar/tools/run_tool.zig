@@ -8,6 +8,7 @@
 const std = @import("std");
 const recomp = @import("recomp");
 const runtime = @import("runtime");
+const gfx = @import("gfx");
 
 const IMAGE_SIZE: usize = 0x0800_0000; // 128 MiB (imagem + heap + shims + pilha)
 const SHIM_BASE: u32 = 0x0600_0000;    // região dos stubs de import
@@ -76,6 +77,10 @@ pub fn main() !void {
     cpu.regs[4] = @intCast(IMAGE_SIZE - 0x1000); // pilha
     cpu.regs[5] = cpu.regs[4];
 
+    // Objetos COM-sombra para D3D8: deixam o jogo avançar pelo init gráfico e
+    // registram a sequência REAL de chamadas D3D8 que o engine faz.
+    var shadow = gfx.shadow.Shadow.init(a, mem);
+
     var hits: std.StringHashMapUnmanaged(u32) = .{};
     defer hits.deinit(a);
     var unimplemented: std.StringHashMapUnmanaged(void) = .{};
@@ -92,6 +97,17 @@ pub fn main() !void {
         if (steps != 0 and steps % 500_000 == 0) {
             std.debug.print("  ... {d} passos, eip=0x{x:0>8}, imports={d}\n", .{ steps, cpu.eip, hits.count() });
         }
+        // chamada de método D3D8 (ponteiro de vtable)? intercepta o thunk.
+        if (gfx.shadow.Shadow.thunkOf(cpu.eip)) |t| {
+            const r = shadow.dispatch(mem, cpu.regs[4], t.kind, t.method);
+            if (dbg) std.debug.print("D3D8[{d}] {s}::{s} this=0x{x} ret=0x{x}\n", .{ steps, gfx.com.kindName(t.kind), gfx.com.methodName(t.kind, t.method), cpu.mem.rd32(cpu.regs[4] + 4), r.ret });
+            cpu.regs[0] = r.ret;
+            const ret = cpu.mem.rd32(cpu.regs[4]);
+            cpu.regs[4] +%= 4 + @as(u32, r.args) * 4;
+            cpu.eip = ret;
+            continue;
+        }
+        if (dbg and steps > 542660 and steps < 543135) std.debug.print("  TRACE[{d}] eip=0x{x:0>8} eax=0x{x} esp=0x{x}\n", .{ steps, cpu.eip, cpu.regs[0], cpu.regs[4] });
         // chegou num stub de import?
         if (shimIndex(cpu.eip, imports.items.len)) |idx| {
             const imp = imports.items[idx];
@@ -103,6 +119,13 @@ pub fn main() !void {
                 "<ordinal>";
             last_import = key;
             const res = runtime.shim_dispatch.call(key, &cpu);
+            // Direct3DCreate8 → devolve um IDirect3D8 sombra (registra o pipeline).
+            var res_ret = res.ret;
+            if (std.mem.startsWith(u8, key, "d3d8.dll!Direct3DCreate8")) {
+                const d3d = shadow.newObj(mem, .d3d8);
+                res_ret = d3d;
+                std.debug.print("*** Direct3DCreate8 → IDirect3D8-sombra @0x{x:0>8} ***\n", .{d3d});
+            }
             const e = hits.getOrPut(a, a.dupe(u8, key) catch key) catch null;
             if (e) |entry_inner| {
                 if (!entry_inner.found_existing) entry_inner.value_ptr.* = 0;
@@ -123,7 +146,7 @@ pub fn main() !void {
                     std.debug.print("  [esp+{d:>3}] = 0x{x:0>8}\n", .{ si * 4, cpu.mem.rd32(cpu.regs[4] + si * 4) });
                 }
             }
-            cpu.regs[0] = res.ret;
+            cpu.regs[0] = res_ret;
             // retorno stdcall: desempilha o endereço de retorno + limpa args (cdecl ok)
             if (cpu.regs[4] < IMAGE_SIZE - 4) {
                 const ret = std.mem.readInt(u32, mem[cpu.regs[4]..][0..4], .little);

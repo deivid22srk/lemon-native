@@ -4,8 +4,8 @@
 #
 # Uso: DXVK2_SRC=<dir> DXVK2_BUILD=<dir> scripts/build-render-d3d8.sh
 set -euo pipefail
-DXVK2_SRC="${DXVK2_SRC:-/tmp/dxvk2}"
-DXVK2_BUILD="${DXVK2_BUILD:-/tmp/dxvk2/build-host}"
+DXVK2_SRC="${DXVK2_SRC:-/opt/dxvk2}"
+DXVK2_BUILD="${DXVK2_BUILD:-/tmp/dxvk2-host}"
 OUT="${OUT:-/tmp/lemon-d3d8-test}"
 
 g++ -O2 -std=c++17 \

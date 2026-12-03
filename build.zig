@@ -120,6 +120,7 @@ pub fn build(b: *std.Build) void {
     });
     run_game_tool.root_module.addImport("recomp", recomp_mod);
     run_game_tool.root_module.addImport("runtime", runtime_mod);
+    run_game_tool.root_module.addImport("gfx", gfx_mod);
     const run_game = b.addRunArtifact(run_game_tool);
     if (b.args) |args| run_game.addArgs(args);
     b.step("run-game", "Executa o EntryPoint do Game.exe no interpretador").dependOn(&run_game.step);

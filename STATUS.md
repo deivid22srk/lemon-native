@@ -4,6 +4,33 @@ Atualizar a cada marco. Formato: data, o que foi feito, evidência, próximo pas
 
 ---
 
+## 2026-12-03 — M7: **o JOGO executa o pipeline D3D8 completo** (199 chamadas reais) 🎯🎯
+
+Com **objetos COM-sombra** (`gfx/com.zig` + `gfx/shadow.zig`) integrados ao
+interpretador, o `Game.exe` vai **muito além** do `Direct3DCreate8`: ele enumera o
+adaptador, **cria o `IDirect3DDevice8`** e configura o pipeline fixo.
+
+**Evidência** (`docs/d3d8-jogo-calls.txt`, 199 chamadas):
+```
+IDirect3D8::GetAdapterCount / GetDeviceCaps / EnumAdapterModes / CheckDeviceMultiSampleType ×60
+IDirect3D8::CheckDeviceFormat / CheckDepthStencilMatch
+IDirect3D8::CreateDevice                       ← cria o device!
+IDirect3DDevice8::GetRenderTarget / GetDepthStencilSurface / Surface8::Release
+IDirect3DDevice8::GetAvailableTextureMem
+IDirect3DDevice8::CreateIndexBuffer / CreateVertexBuffer
+IDirect3DDevice8::SetRenderState ×31 / SetTextureStageState ×74 / SetTexture ×8
+```
+
+Detalhe em `docs/D3D8-PIPELINE.md`. É **fixed-function** (RenderWare): nenhum shader.
+
+### Próximo
+- [ ] Ligar os objetos-sombra ao **DXVK real** (o interpretador roda em host x86_64 e o
+      DXVK host é x86_64 → dá p/ chamar direto, marshallando os ponteiros do guest).
+
+---
+
+---
+
 ## 2026-12-03 — M6/M7: **o JOGO CHEGA AO `Direct3DCreate8` pelo próprio código** 🎯
 
 O interpretador do jogo agora roda o CRT, o `main` do Madagascar e **chama a API
