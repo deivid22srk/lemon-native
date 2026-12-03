@@ -23,6 +23,7 @@ pub const Cpu = struct {
     regs: [8]u32 = [_]u32{0} ** 8, // eax,ecx,edx,ebx,esp,ebp,esi,edi
     eip: u32,
     zf: bool = false, sf: bool = false, cf: bool = false, of: bool = false,
+    df: bool = false, // direção das instruções de string (0 = crescente)
     mem: Mem,
     steps: u64 = 0,
     // FPU x87: pilha de 8 registradores double + topo + status word.
@@ -626,6 +627,8 @@ pub const Cpu = struct {
                 if (self.cf) ah |= 0x01;
                 self.regs[0] = (self.regs[0] & 0xFFFF_00FF) | (ah << 8);
             },
+            .cld => self.df = false,
+            .std_dir => self.df = true,
             .jcc => |s| { if (self.cond(s.cc)) self.eip = s.target; },
             .push_reg => |r| self.push(self.g(r)),
             .pop_reg => |r| self.setr(r, self.pop()),
@@ -685,41 +688,43 @@ pub const Cpu = struct {
             },
             .rep_movs => |dword| {
                 var n = self.regs[1];
-                const step: u32 = if (dword) 4 else 1;
+                const step: i32 = if (dword) 4 else 1;
                 while (n != 0) : (n -= 1) {
                     if (dword) self.mem.wr32(self.regs[7], self.mem.rd32(self.regs[6])) else self.mem.wr8(self.regs[7], self.mem.rd8(self.regs[6]));
-                    self.regs[6] +%= step;
-                    self.regs[7] +%= step;
+                    const d: u32 = @bitCast(if (self.df) -step else step);
+                    self.regs[6] +%= d;
+                    self.regs[7] +%= d;
                 }
                 self.regs[1] = 0;
             },
             .rep_stos => |dword| {
                 var n = self.regs[1];
-                const step: u32 = if (dword) 4 else 1;
+                const step: i32 = if (dword) 4 else 1;
                 while (n != 0) : (n -= 1) {
                     if (dword) self.mem.wr32(self.regs[7], self.regs[0]) else self.mem.wr8(self.regs[7], @truncate(self.regs[0]));
-                    self.regs[7] +%= step;
+                    self.regs[7] +%= @bitCast(if (self.df) -step else step);
                 }
                 self.regs[1] = 0;
             },
             .rep_cmps => |dword| {
-                const step: u32 = if (dword) 4 else 1;
+                const step: i32 = if (dword) 4 else 1;
                 while (self.regs[1] != 0) : (self.regs[1] -= 1) {
                     const a: u32 = if (dword) self.mem.rd32(self.regs[6]) else self.mem.rd8(self.regs[6]);
                     const b: u32 = if (dword) self.mem.rd32(self.regs[7]) else self.mem.rd8(self.regs[7]);
                     _ = self.binApplyW(.cmp, a, b, if (dword) .b32 else .b8);
-                    self.regs[6] +%= step;
-                    self.regs[7] +%= step;
+                    const d: u32 = @bitCast(if (self.df) -step else step);
+                    self.regs[6] +%= d;
+                    self.regs[7] +%= d;
                     if (a != b) break; // repz pára na primeira diferença
                 }
             },
             .rep_scas => |dword| {
-                const step: u32 = if (dword) 4 else 1;
+                const step: i32 = if (dword) 4 else 1;
                 while (self.regs[1] != 0) : (self.regs[1] -= 1) {
                     const a: u32 = if (dword) self.regs[0] else (self.regs[0] & 0xFF);
                     const b: u32 = if (dword) self.mem.rd32(self.regs[7]) else self.mem.rd8(self.regs[7]);
                     _ = self.binApplyW(.cmp, a, b, if (dword) .b32 else .b8);
-                    self.regs[7] +%= step;
+                    self.regs[7] +%= @bitCast(if (self.df) -step else step);
                     if (a != b) break;
                 }
             },

@@ -78,6 +78,9 @@ pub const Op = union(enum) {
     /// sahf (AH → flags SF/ZF/AF/PF/CF) e lahf (flags → AH)
     sahf,
     lahf,
+    /// direção das instruções de string: cld (DF=0) / std (DF=1)
+    cld,
+    std_dir,
     /// call indireto (operando em mem/reg)
     call_ind: Operand,
     /// jmp indireto
