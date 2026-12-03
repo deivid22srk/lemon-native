@@ -636,6 +636,9 @@ pub fn call(name: []const u8, cpu: *Cpu) Result {
 fn eq(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 fn r(v: u32, a: u8) Result { return .{ .handled = true, .ret = v, .args = a }; }
 fn valid(cpu: *Cpu, p: u32, n: usize) bool { return p != 0 and @as(usize, p) + n <= cpu.mem.buf.len; }
+pub fn heapTop() u32 {
+    return heap_cur;
+}
 fn bump(sz: u32) u32 {
     if (sz == 0 or sz > 0x0100_0000) return 0;
     const p = heap_cur;

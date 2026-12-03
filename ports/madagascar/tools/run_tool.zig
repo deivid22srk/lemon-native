@@ -202,6 +202,7 @@ pub fn main() !void {
     }
 
     std.debug.print("passos: {d} | imports chamados: {d} únicos\n", .{ steps, hits.count() });
+    std.debug.print("heap_cur final: 0x{x:0>8}\n", .{runtime.shim_dispatch.heapTop()});
     if (shadow.pp_backbuffer_width != 0) {
         std.debug.print("=== CreateDevice REAL do jogo ===\n", .{});
         std.debug.print("  BackBuffer: {d}x{d} fmt=0x{x} count={d}\n", .{ shadow.pp_backbuffer_width, shadow.pp_backbuffer_height, shadow.pp_format, shadow.pp_backbuffer_count });
