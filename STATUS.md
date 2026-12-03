@@ -4,6 +4,53 @@ Atualizar a cada marco. Formato: data, o que foi feito, evidência, próximo pas
 
 ---
 
+## 2026-12-03 — M6/M7: **o JOGO CHEGA AO `Direct3DCreate8` pelo próprio código** 🎯
+
+O interpretador do jogo agora roda o CRT, o `main` do Madagascar e **chama a API
+gráfica real** — sem harness de teste. Evidência (log do `run-game`):
+
+```
+[INFO] [guest] *** Direct3DCreate8 chamado pelo JOGO ***
+… 556035 passos, 55 imports únicos chamados, 2 pendentes
+```
+
+### Causa-raiz do travamento no CRT (~0x55f650) e correções
+1. **Flags de 8 bits erradas.** `mov al,[..]; test al,al; je` era liftado como 32 bits,
+   então `test` via os bits sujos de EAX e o `je` nunca tomava → loop infinito em
+   0x55f654-0x55f681. **Fix:** IR/interpretador/lifter passaram a modelar largura
+   (8/16/32): novos operandos `breg`/`hreg` (al/ah…), campo `w` nas ops, `setFlagsArithW`.
+2. **`GetCommandLineA` devolvia o ImageBase** (0x00400000 = "MZ…"); o parser de argv
+   do CRT falhava com `exit(9)`. **Fix:** shim escreve `"C:\GAME\GAME.EXE"` no heap.
+3. **`GetEnvironmentStringsA/W`** devolvia 4 bytes; o CRT varre até NUL duplo. **Fix:**
+   bloco de ambiente real, duplo-NUL terminado.
+4. **`GetCPInfo`** preenchia `MaxCharSize=0x65`; correto p/ CP1252 é 1. **Fix.**
+5. **`LCMapStringW/A`** ignorava `cchDest` e copiava `cchSrc` bytes → **estourava o
+   buffer de pilha e corrompia o cookie /GS** ("Buffer overrun detected!"). **Fix:**
+   respeita `cchDest` e `cchSrc=-1` (NUL-terminada).
+6. **`argCount` ausente p/ ~60 imports** (USER32/ADVAPI32/bink/ole32) → o `ESP` não era
+   restaurado no retorno **stdcall**, corrompendo a pilha. **Fix:** tabela completa
+   (todos os 168 imports do `Game.exe` têm contagem).
+7. **Lifter expandido** (guiado pelos travamentos do próprio jogo): `0xA8/A9` (test),
+   `0x6B/0x69` (imul), `0xF6` (grupo3 byte), `0xFE` (inc/dec byte), `F7 /2 /3`
+   (not/neg — eram `nop`, quebravam o `_alloca_probe`), `adc/sbb` com carry real,
+   aritmética r8/r/m8 (`0x00/02/0A/…/3A`), `0x9B/0x9E/0x9F`, `F3 A6/A7/AE/AF`
+   (`rep cmpsb/scasb`), **prefixo `0x66` (operand-size 16)** propagado.
+8. **Shims novos:** registry (ADVAPI32), janela/mensagens (USER32), memória
+   (VirtualProtect/VirtualQuery/IsBad*), `HeapReAlloc/HeapSize`, `Interlocked*`,
+   `GetSystemTimeAsFileTime`, `SystemParametersInfoA`, `ChangeDisplaySettingsA`,
+   `CreateWindowExA` (HWND sintético), bink stub, e `Direct3DCreate8` com log.
+
+### Bloqueio atual (precisa de decisão)
+O **host x86_64 é 64-bit sem multilib i386** (`gcc -m32` falha: falta `libc6-dev-i386`,
+Vulkan i386). O DXVK nativo só existe x86_64. Para o jogo (PE i386) *linkar* ao DXVK
+real é preciso **emulação x86 de 32 bits** (wine/box86/lib32) — fora do escopo
+"nativo" (DECISIONS D9). Caminhos viáveis:
+- **(A)** Shims Win32 do runtime **traduzem** D3D8→**DXVK x86_64** pela ponte
+  processo/IPC ou por uma .so host e marshalling — precisamos de um plano de ABI.
+- **(B)** Validar o **pipeline exato do jogo** (chamadas D3D8 reais) num harness
+  x86_64 (já em progresso, ver `docs/RENDER.md`), que é o "mínimo aceitável" do briefing.
+
+
 ## 2026-12-02 — M0 (parcial) + esqueleto M1
 
 ### ⚠️ Correção de premissa de ambiente

@@ -37,6 +37,7 @@ pub fn main() !void {
     defer std.process.argsFree(a, args);
     if (args.len < 2) { std.debug.print("uso: run-game <Game.exe> [max_steps]\n", .{}); return; }
     const max_steps: u64 = if (args.len >= 3) (std.fmt.parseInt(u64, args[2], 0) catch 5000) else 5000;
+    const trace = std.posix.getenv("LEMON_TRACE") != null;
 
     const data = try std.fs.cwd().readFileAlloc(a, args[1], 64 * 1024 * 1024);
     defer a.free(data);
@@ -81,19 +82,12 @@ pub fn main() !void {
     defer unimplemented.deinit(a);
 
     std.debug.print("executando EntryPoint 0x{x:0>8} (max {d} passos)\n", .{ cpu.eip, max_steps });
+    const dbg = std.posix.getenv("LEMON_DBG") != null;
     var steps: u64 = 0;
     var last_import: []const u8 = "";
-    var dbg_crt: u32 = 0;
     while (steps < max_steps) : (steps += 1) {
-        // DEBUG temporário: inspeciona o loop do CRT em 0x55f650 (GetCPInfo/LeadByte).
-        if (cpu.eip >= 0x0055f641 and cpu.eip < 0x0055f690 and dbg_crt < 24) {
-            const bp = cpu.regs[5];
-            const info = bp -% 0x18;
-            std.debug.print("CRTDBG eip=0x{x:0>8} ebp=0x{x:0>8} cpinfo=0x{x:0>8} lb0=0x{x:0>2} bytes:", .{ cpu.eip, bp, info, cpu.mem.rd8(bp -% 0x12) });
-            var k: u32 = 0;
-            while (k < 20) : (k += 1) std.debug.print(" {x:0>2}", .{cpu.mem.rd8(info + k)});
-            std.debug.print("\n", .{});
-            dbg_crt += 1;
+        if (dbg and cpu.eip == 0x0055b79b) {
+            std.debug.print("--- GS FAIL @0x55b79b ecx=0x{x:0>8} cookie=0x{x:0>8} esp=0x{x:0>8} ebp=0x{x:0>8} ---\n", .{ cpu.regs[1], cpu.mem.rd32(0x611960), cpu.regs[4], cpu.regs[5] });
         }
         if (steps != 0 and steps % 500_000 == 0) {
             std.debug.print("  ... {d} passos, eip=0x{x:0>8}, imports={d}\n", .{ steps, cpu.eip, hits.count() });
@@ -117,6 +111,17 @@ pub fn main() !void {
             if (!res.handled) {
                 const kd = a.dupe(u8, key) catch key;
                 if (unimplemented.get(key) == null) unimplemented.put(a, kd, {}) catch {};
+            }
+            if (trace) std.debug.print("IMP[{d}] {s} ret=0x{x}\n", .{ steps, key, res.ret });
+            if (std.mem.startsWith(u8, key, "KERNEL32.dll!GetCommandLineA")) {
+                std.debug.print("[dbg] GetCommandLineA ret=0x{x} str=\"{s}\"\n", .{ res.ret, std.mem.sliceTo(mem[res.ret..], 0) });
+            }
+            if (std.mem.startsWith(u8, key, "KERNEL32.dll!ExitProcess") or std.mem.startsWith(u8, key, "KERNEL32.dll!TerminateProcess")) {
+                std.debug.print("--- STACK no momento do Exit/Terminate ---\n", .{});
+                var si: u32 = 0;
+                while (si < 32) : (si += 1) {
+                    std.debug.print("  [esp+{d:>3}] = 0x{x:0>8}\n", .{ si * 4, cpu.mem.rd32(cpu.regs[4] + si * 4) });
+                }
             }
             cpu.regs[0] = res.ret;
             // retorno stdcall: desempilha o endereço de retorno + limpa args (cdecl ok)

@@ -15,6 +15,8 @@ var t0: ?std.time.Timer = null;
 var heap_cur: u32 = 0x0100_0000; // bump allocator (heap do guest)
 var next_handle: u32 = 0x100;
 var tls_next: u32 = 0;
+var cmdline_a: u32 = 0;
+var cmdline_w: u32 = 0;
 
 fn arg(cpu: *Cpu, i: usize) u32 {
     return cpu.mem.rd32(cpu.regs[4] + 4 + @as(u32, @intCast(i * 4)));
@@ -29,6 +31,8 @@ fn argCount(f: []const u8) u8 {
         .{ "GetVersionExA", 1 }, .{ "GetModuleHandleA", 1 }, .{ "GetCommandLineA", 0 },
         .{ "GetStartupInfoA", 1 }, .{ "HeapCreate", 3 }, .{ "HeapAlloc", 3 }, .{ "HeapFree", 3 },
         .{ "HeapDestroy", 1 }, .{ "GetProcessHeap", 0 }, .{ "VirtualAlloc", 4 }, .{ "VirtualFree", 3 },
+        .{ "HeapSize", 3 }, .{ "HeapReAlloc", 4 },
+        .{ "SystemParametersInfoA", 4 }, .{ "SystemParametersInfoW", 4 },
         .{ "TlsAlloc", 0 }, .{ "TlsFree", 1 }, .{ "TlsGetValue", 1 }, .{ "TlsSetValue", 2 },
         .{ "GetACP", 0 }, .{ "GetCPInfo", 2 }, .{ "GetLocaleInfoA", 3 }, .{ "GetStringTypeW", 4 },
         .{ "GetStringTypeA", 5 }, .{ "WideCharToMultiByte", 8 }, .{ "MultiByteToWideChar", 6 },
@@ -63,6 +67,43 @@ fn argCount(f: []const u8) u8 {
         .{ "RemoveDirectoryA", 1 }, .{ "MoveFileA", 2 }, .{ "FindFirstFileA", 2 }, .{ "FindNextFileA", 2 },
         .{ "FindClose", 1 }, .{ "GetFileSizeEx", 2 }, .{ "SetFileTime", 4 }, .{ "GetFileTime", 4 },
         .{ "GetSystemTimeAsFileTime", 1 }, .{ "GetLocalTime", 1 }, .{ "GetDateFormatA", 6 }, .{ "GetTimeFormatA", 6 },
+        .{ "RegOpenKeyA", 3 }, .{ "RegOpenKeyExA", 5 }, .{ "RegCreateKeyA", 3 }, .{ "RegCreateKeyExA", 9 },
+        .{ "RegCloseKey", 1 }, .{ "RegQueryValueExA", 6 }, .{ "RegQueryValueExW", 6 }, .{ "RegSetValueExA", 6 },
+        .{ "RegDeleteKeyA", 2 }, .{ "RegDeleteValueA", 2 }, .{ "RegEnumKeyA", 4 }, .{ "RegEnumValueA", 8 },
+        .{ "CoInitialize", 1 }, .{ "CoUninitialize", 0 }, .{ "CoCreateInstance", 5 },
+        .{ "CoTaskMemAlloc", 1 }, .{ "CoTaskMemFree", 1 },
+        // USER32 (a maior parte usada pelo loop de mensagens/janela do jogo)
+        .{ "AdjustWindowRect", 3 }, .{ "AdjustWindowRectEx", 4 }, .{ "CharUpperA", 1 },
+        .{ "ClientToScreen", 2 }, .{ "CreateWindowExA", 12 }, .{ "DefWindowProcA", 4 },
+        .{ "DestroyWindow", 1 }, .{ "DispatchMessageA", 1 }, .{ "EnumDisplaySettingsA", 3 },
+        .{ "GetClientRect", 2 }, .{ "GetCursorPos", 1 }, .{ "GetForegroundWindow", 0 },
+        .{ "GetMenu", 1 }, .{ "GetSystemMetrics", 1 }, .{ "GetWindowLongA", 2 },
+        .{ "GetDesktopWindow", 0 }, .{ "LoadCursorA", 2 }, .{ "LoadCursorW", 2 },
+        .{ "LoadCursorFromFileA", 1 }, .{ "ScreenToClient", 2 }, .{ "ReleaseCapture", 0 },
+        .{ "CharLowerA", 1 }, .{ "CharLowerW", 1 }, .{ "GetMessageA", 4 }, .{ "GetMessageW", 4 },
+        .{ "CreateWindowExW", 12 }, .{ "RegisterClassExW", 1 }, .{ "DefWindowProcW", 4 },
+        .{ "DestroyWindow", 1 }, .{ "TranslateMessage", 1 }, .{ "GetClientRect", 2 },
+        .{ "GetWindowRect", 2 }, .{ "InvalidateRect", 3 }, .{ "IsIconic", 1 },
+        .{ "LoadIconA", 2 }, .{ "MapVirtualKeyA", 2 }, .{ "MessageBoxA", 4 },
+        .{ "PeekMessageA", 5 }, .{ "PostQuitMessage", 1 }, .{ "PtInRect", 3 },
+        .{ "RegisterClassExA", 1 }, .{ "SendMessageA", 4 }, .{ "SetCapture", 1 },
+        .{ "SetCursorPos", 2 }, .{ "SetWindowLongA", 3 }, .{ "SetWindowPos", 7 },
+        .{ "ShowCursor", 1 }, .{ "ShowWindow", 2 }, .{ "TranslateMessage", 1 },
+        .{ "UpdateWindow", 1 }, .{ "ValidateRect", 2 }, .{ "wsprintfW", 0 }, .{ "wsprintfA", 0 },
+        // KERNEL32 restantes
+        .{ "CancelIo", 1 }, .{ "ChangeDisplaySettingsA", 2 }, .{ "CreateFileMappingA", 6 },
+        .{ "CreateFileW", 7 }, .{ "GetFileAttributesExA", 3 }, .{ "GetOverlappedResult", 4 },
+        .{ "MapViewOfFile", 5 }, .{ "UnmapViewOfFile", 1 },
+        .{ "GetTimeZoneInformation", 1 }, .{ "IsBadCodePtr", 1 }, .{ "IsBadReadPtr", 2 },
+        .{ "IsBadWritePtr", 2 }, .{ "ReadFileEx", 5 }, .{ "SetEnvironmentVariableA", 2 },
+        .{ "SetStdHandle", 2 }, .{ "VirtualProtect", 4 }, .{ "VirtualQuery", 3 },
+        .{ "RaiseException", 4 }, .{ "RtlUnwind", 4 }, .{ "TerminateProcess", 2 },
+        .{ "ExitProcess", 1 }, .{ "LCMapStringA", 6 }, .{ "LCMapStringW", 6 },
+        // binkw32 (stdcall) e d3d8
+        .{ "_BinkOpen", 2 }, .{ "_BinkClose", 1 }, .{ "_BinkDoFrame", 1 }, .{ "_BinkNextFrame", 1 },
+        .{ "_BinkWait", 1 }, .{ "_BinkCopyToBuffer", 9 }, .{ "_BinkOpenDirectSound", 1 },
+        .{ "_BinkSetSoundSystem", 2 }, .{ "Direct3DCreate8", 1 },
+        .{ "SystemParametersInfoA", 4 }, .{ "SystemParametersInfoW", 4 },
     };
     inline for (tbl) |e| {
         if (std.mem.eql(u8, f, e[0])) return e[1];
@@ -77,7 +118,38 @@ pub fn call(name: []const u8, cpu: *Cpu) Result {
     if (eq(f, "GetTickCount") or eq(f, "timeGetTime")) return r(getTick(), args);
     if (eq(f, "GetCurrentProcessId") or eq(f, "GetCurrentThreadId")) return r(1, args);
     if (eq(f, "GetModuleHandleA") or eq(f, "GetModuleHandleW")) return r(0x00400000, args);
-    if (eq(f, "GetCommandLineA") or eq(f, "GetCommandLineW")) return r(0x00400000, args); // pony: ptr válido
+    if (eq(f, "GetCommandLineA")) {
+        // O CRT parseia argv a partir desta string; devolver o início da imagem
+        // (0x00400000 = "MZ...") fazia o parser falhar com exit(9). Fornecemos
+        // uma linha de comando real "C:\GAME\GAME.EXE" (NUL-terminada).
+        if (cmdline_a == 0) {
+            const s = "C:\\GAME\\GAME.EXE";
+            const p = bump(@intCast(s.len + 1));
+            if (valid(cpu, p, s.len + 1)) {
+                @memcpy(cpu.mem.buf[p .. p + s.len], s);
+                cpu.mem.wr8(p + @as(u32, @intCast(s.len)), 0);
+            }
+            cmdline_a = p;
+        }
+        return r(cmdline_a, args);
+    }
+    if (eq(f, "GetCommandLineW")) {
+        if (cmdline_w == 0) {
+            const s = "C:\\GAME\\GAME.EXE";
+            const p = bump(@intCast((s.len + 1) * 2));
+            if (valid(cpu, p, (s.len + 1) * 2)) {
+                var i: usize = 0;
+                while (i < s.len) : (i += 1) {
+                    cpu.mem.wr8(p + @as(u32, @intCast(i * 2)), s[i]);
+                    cpu.mem.wr8(p + @as(u32, @intCast(i * 2 + 1)), 0);
+                }
+                cpu.mem.wr8(p + @as(u32, @intCast(s.len * 2)), 0);
+                cpu.mem.wr8(p + @as(u32, @intCast(s.len * 2 + 1)), 0);
+            }
+            cmdline_w = p;
+        }
+        return r(cmdline_w, args);
+    }
     if (eq(f, "GetProcessHeap")) return r(0x0050_0000, args);
     if (eq(f, "GetCurrentProcess") or eq(f, "GetCurrentThread")) return r(0xFFFF_FFFF, args);
     if (eq(f, "SetLastError") or eq(f, "SetHandleCount") or eq(f, "SetEvent") or eq(f, "ResetEvent") or
@@ -99,6 +171,51 @@ pub fn call(name: []const u8, cpu: *Cpu) Result {
         return r(p, args);
     }
     if (eq(f, "HeapFree") or eq(f, "GlobalFree") or eq(f, "LocalFree") or eq(f, "VirtualFree")) return r(1, args);
+    if (eq(f, "HeapSize")) return r(0x40, args); // tamanho aproximado (bump alloc não guarda size)
+    if (eq(f, "HeapReAlloc")) {
+        // Sem realocação real (bump): aloca novo bloco e copia o solicitado.
+        const old = arg(cpu, 2);
+        const sz = arg(cpu, 3);
+        const p = bump(sz);
+        if (valid(cpu, p, sz) and valid(cpu, old, sz)) @memcpy(cpu.mem.buf[p .. p + sz], cpu.mem.buf[old .. old + sz]);
+        return r(p, args);
+    }
+    if (eq(f, "InterlockedIncrement")) {
+        const p = arg(cpu, 0);
+        const v = cpu.mem.rd32(p) +% 1;
+        cpu.mem.wr32(p, v);
+        return r(v, args);
+    }
+    if (eq(f, "InterlockedDecrement")) {
+        const p = arg(cpu, 0);
+        const v = cpu.mem.rd32(p) -% 1;
+        cpu.mem.wr32(p, v);
+        return r(v, args);
+    }
+    if (eq(f, "InterlockedExchange")) {
+        const p = arg(cpu, 0);
+        const nv = arg(cpu, 1);
+        const ov = cpu.mem.rd32(p);
+        cpu.mem.wr32(p, nv);
+        return r(ov, args);
+    }
+    if (eq(f, "CreateMutexA")) { const h = next_handle; next_handle += 1; return r(h, args); }
+    if (eq(f, "GetSystemTimeAsFileTime")) {
+        // FILETIME (100ns desde 1601). Aproximação monotônica.
+        const p = arg(cpu, 0);
+        if (valid(cpu, p, 8)) {
+            wr(cpu, p, 0);
+            wr(cpu, p + 4, 0x01D0_0000); // valor plausível
+        }
+        return r(0, args);
+    }
+    if (eq(f, "SystemParametersInfoA") or eq(f, "SystemParametersInfoW")) {
+        // UI do init gráfico: devolve sucesso; se houver buffer de saída, zera-o.
+        const pv = arg(cpu, 2);
+        const sz = arg(cpu, 3);
+        if (pv != 0 and sz > 0 and sz < 0x1000 and valid(cpu, pv, sz)) @memset(cpu.mem.buf[pv .. pv + sz], 0);
+        return r(1, args);
+    }
     if (eq(f, "VirtualAlloc") or eq(f, "GlobalAlloc") or eq(f, "LocalAlloc")) {
         const sz = if (eq(f, "VirtualAlloc")) arg(cpu, 1) else arg(cpu, 1);
         return r(bump(sz), args);
@@ -108,7 +225,16 @@ pub fn call(name: []const u8, cpu: *Cpu) Result {
     if (eq(f, "TlsGetValue")) return r(0, args);
     if (eq(f, "TlsSetValue")) return r(1, args);
 
-    if (eq(f, "GetStartupInfoA")) { wr(cpu, arg(cpu, 0), 0); return r(0, args); }
+    if (eq(f, "GetStartupInfoA")) {
+        // STARTUPINFOA tem 68 bytes; o CRT lê cb, dwFlags e (se STARTF_USESTDHANDLES)
+        // os handles. Zerar tudo e preencher cb=68.
+        const p = arg(cpu, 0);
+        if (valid(cpu, p, 68)) {
+            @memset(cpu.mem.buf[p .. p + 68], 0);
+            wr(cpu, p, 68);
+        }
+        return r(0, args);
+    }
     if (eq(f, "GetVersionExA")) {
         const p = arg(cpu, 0);
         if (valid(cpu, p, 20)) {
@@ -130,16 +256,283 @@ pub fn call(name: []const u8, cpu: *Cpu) Result {
         return r(0, args);
     }
     if (eq(f, "GetStringTypeW") or eq(f, "GetStringTypeA")) return r(1, args);
-    if (eq(f, "GetCPInfo")) { wr(cpu, arg(cpu, 1), 0x0065); return r(1, args); }
+    if (eq(f, "GetCPInfo")) {
+        // Preenche CPINFO para o code page 1252 (ver GetACP). O CRT itera
+        // LeadByte[] até o primeiro 0; MaxCharSize=1 é correto p/ 1252.
+        const p = arg(cpu, 0);
+        if (valid(cpu, p, 12)) {
+            @memset(cpu.mem.buf[p .. p + 12], 0);
+            wr(cpu, p, 1);      // MaxCharSize = 1
+            // DefaultChar[2] e LeadByte[MAX_LEADBYTES=12] ficam zerados.
+        }
+        return r(1, args);
+    }
+    if (eq(f, "GetModuleFileNameA")) {
+        // Copia "C:\\GAME\\GAME.EXE" para o buffer e devolve o nº de chars.
+        const dst = arg(cpu, 0);
+        const cap = arg(cpu, 1);
+        const path = "C:\\GAME\\GAME.EXE";
+        var n: u32 = @intCast(path.len);
+        if (cap != 0 and n >= cap) n = cap - 1;
+        if (valid(cpu, dst, n + 1) and n > 0) {
+            @memcpy(cpu.mem.buf[dst .. dst + n], path[0..n]);
+            cpu.mem.wr8(dst + n, 0);
+        }
+        return r(n, args);
+    }
+    if (eq(f, "GetModuleFileNameW")) {
+        const dst = arg(cpu, 0);
+        const cap = arg(cpu, 1);
+        const path = "C:\\GAME\\GAME.EXE";
+        var n: u32 = @intCast(path.len);
+        if (cap != 0 and n >= cap) n = cap - 1;
+        if (valid(cpu, dst, (n + 1) * 2) and n > 0) {
+            var i: u32 = 0;
+            while (i < n) : (i += 1) {
+                const ch: u16 = path[i];
+                cpu.mem.wr8(dst + i * 2, @truncate(ch));
+                cpu.mem.wr8(dst + i * 2 + 1, 0);
+            }
+            cpu.mem.wr8(dst + n * 2, 0);
+            cpu.mem.wr8(dst + n * 2 + 1, 0);
+        }
+        return r(n, args);
+    }
+    if (eq(f, "LCMapStringW") or eq(f, "LCMapStringA")) {
+        // Assinatura (6 args): Locale, dwMapFlags, lpSrcStr, cchSrc, lpDestStr, cchDest.
+        const is_w = eq(f, "LCMapStringW");
+        const unit: u32 = if (is_w) 2 else 1;
+        const in = arg(cpu, 2);
+        const cch_src: i32 = @bitCast(arg(cpu, 3));
+        const dst = arg(cpu, 4);
+        const cch_dst: i32 = @bitCast(arg(cpu, 5));
+        std.debug.print("[LCMapString{s}] in=0x{x} cchSrc={d} dst=0x{x} cchDst={d} flags=0x{x}\n", .{ if (is_w) "W" else "A", in, cch_src, dst, cch_dst, arg(cpu, 1) });
+        std.debug.print("   esp=0x{x} ebp=0x{x} ret=0x{x}\n", .{ cpu.regs[4], cpu.regs[5], cpu.mem.rd32(cpu.regs[4]) });
+        // Comprimento efetivo da origem.
+        var n: i32 = cch_src;
+        if (cch_src < 0) {
+            n = 0;
+            while (valid(cpu, in + @as(u32, @intCast(n)) * unit, unit)) : (n += 1) {
+                const ch: u32 = if (is_w)
+                    (cpu.mem.rd8(in + @as(u32, @intCast(n)) * 2) | (@as(u32, cpu.mem.rd8(in + @as(u32, @intCast(n)) * 2 + 1)) << 8))
+                else
+                    cpu.mem.rd8(in + @as(u32, @intCast(n)));
+                if (ch == 0) { n += 1; break; }
+            }
+        }
+        if (dst == 0 or cch_dst <= 0) return r(@intCast(@max(n, 0)), args); // consulta de tamanho
+        var cnt: i32 = @max(n, 0);
+        if (cnt > cch_dst) cnt = cch_dst;
+        var i: u32 = 0;
+        while (i < @as(u32, @intCast(cnt))) : (i += 1) {
+            if (is_w) {
+                const ch0 = cpu.mem.rd8(in + i * 2);
+                const ch1 = cpu.mem.rd8(in + i * 2 + 1);
+                cpu.mem.wr8(dst + i * 2, ch0);
+                cpu.mem.wr8(dst + i * 2 + 1, ch1);
+            } else {
+                cpu.mem.wr8(dst + i, cpu.mem.rd8(in + i));
+            }
+        }
+        return r(@intCast(@max(n, 0)), args);
+    }
+    if (eq(f, "FreeEnvironmentStringsW") or eq(f, "FreeEnvironmentStringsA")) return r(1, args);
+    // ---- ADVAPI32 (registry): o jogo persiste config; devolvemos sucesso "vazio" ----
+    if (eq(f, "RegOpenKeyA") or eq(f, "RegOpenKeyExA") or eq(f, "RegCreateKeyA") or eq(f, "RegCreateKeyExA")) {
+        const phk = if (eq(f, "RegCreateKeyExA")) arg(cpu, 0) else arg(cpu, 0);
+        _ = phk;
+        // Devolve um pseudo-handle de chave via out param (último/lógico).
+        const out = if (eq(f, "RegCreateKeyExA")) arg(cpu, 6) else arg(cpu, 2);
+        if (eq(f, "RegOpenKeyA") or eq(f, "RegOpenKeyExA")) {
+            // HK* já é um pseudo-handle; devolve NULL (não achou) para o jogo usar defaults.
+            if (valid(cpu, out, 4)) wr(cpu, out, 0);
+            return r(2, args); // ERROR_FILE_NOT_FOUND — o jogo cai no default
+        }
+        if (valid(cpu, out, 4)) wr(cpu, out, 0x0BAD_1000);
+        return r(0, args); // ERROR_SUCCESS
+    }
+    if (eq(f, "RegQueryValueExA") or eq(f, "RegQueryValueExW")) {
+        const typ = arg(cpu, 4);
+        if (valid(cpu, typ, 4)) wr(cpu, typ, 1); // REG_SZ
+        return r(2, args); // ERROR_FILE_NOT_FOUND
+    }
+    if (eq(f, "RegSetValueExA") or eq(f, "RegDeleteKeyA") or eq(f, "RegDeleteValueA")) return r(0, args);
+    if (eq(f, "RegCloseKey")) return r(0, args);
+    if (eq(f, "RegEnumKeyA") or eq(f, "RegEnumValueA")) return r(259, args); // ERROR_NO_MORE_ITEMS
+    // ---- ole32 ----
+    if (eq(f, "CoInitialize") or eq(f, "CoUninitialize")) return r(0, args);
+    if (eq(f, "CoCreateInstance")) return r(0x80040154, args); // REGDB_E_CLASSNOTREG
+    if (eq(f, "CoTaskMemAlloc")) return r(bump(arg(cpu, 0)), args);
+    if (eq(f, "CoTaskMemFree")) return r(0, args);
+    // ---- USER32 (janela/mensagens/teclado) ----
+    if (eq(f, "CreateWindowExA") or eq(f, "CreateWindowExW")) {
+        // Devolve um HWND sintético (não nulo) para o jogo seguir o init gráfico.
+        const id = next_handle; next_handle += 1;
+        return r(id, args);
+    }
+    if (eq(f, "RegisterClassExA") or eq(f, "RegisterClassExW")) return r(1, args);
+    if (eq(f, "DefWindowProcA") or eq(f, "DefWindowProcW")) return r(0, args);
+    if (eq(f, "DestroyWindow")) return r(1, args);
+    if (eq(f, "ShowWindow")) return r(0, args);
+    if (eq(f, "UpdateWindow") or eq(f, "InvalidateRect") or eq(f, "ValidateRect")) return r(1, args);
+    if (eq(f, "GetClientRect") or eq(f, "GetWindowRect")) {
+        const p = arg(cpu, 1);
+        if (valid(cpu, p, 16)) { wr(cpu, p, 0); wr(cpu, p + 4, 0); wr(cpu, p + 8, 1024); wr(cpu, p + 12, 768); }
+        return r(1, args);
+    }
+    if (eq(f, "AdjustWindowRect") or eq(f, "AdjustWindowRectEx")) return r(1, args);
+    if (eq(f, "GetSystemMetrics")) {
+        // 0=largura, 1=altura da tela. O init gráfico decide a resolução por aqui.
+        const idx = arg(cpu, 0);
+        return r(switch (idx) { 0 => 1024, 1 => 768, else => 0 }, args);
+    }
+    if (eq(f, "GetForegroundWindow")) return r(0x0A0A_0001, args);
+    if (eq(f, "GetDesktopWindow")) return r(0x0A0A_0002, args);
+    if (eq(f, "GetWindowLongA") or eq(f, "GetWindowLongW")) return r(0, args);
+    if (eq(f, "SetWindowLongA") or eq(f, "SetWindowLongW")) return r(0, args);
+    if (eq(f, "SetWindowPos") or eq(f, "ShowCursor") or eq(f, "SetCapture") or eq(f, "ReleaseCapture")) return r(0, args);
+    if (eq(f, "GetCursorPos") or eq(f, "SetCursorPos") or eq(f, "ClientToScreen") or eq(f, "ScreenToClient")) {
+        const p = arg(cpu, 0);
+        if (valid(cpu, p, 8)) { wr(cpu, p, 0); wr(cpu, p + 4, 0); }
+        return r(1, args);
+    }
+    if (eq(f, "GetMenu")) return r(0, args);
+    if (eq(f, "LoadIconA") or eq(f, "LoadIconW")) return r(0x0A0A_0003, args);
+    if (eq(f, "LoadCursorA") or eq(f, "LoadCursorW")) return r(0x0A0A_0004, args);
+    if (eq(f, "IsIconic")) return r(0, args);
+    if (eq(f, "PtInRect")) return r(1, args);
+    if (eq(f, "MapVirtualKeyA") or eq(f, "MapVirtualKeyW")) return r(0, args);
+    if (eq(f, "CharUpperA") or eq(f, "CharUpperW") or eq(f, "CharLowerA")) return r(arg(cpu, 0), args);
+    if (eq(f, "MessageBoxA") or eq(f, "MessageBoxW")) return r(1, args); // IDOK
+    if (eq(f, "PeekMessageA") or eq(f, "PeekMessageW")) return r(0, args); // sem mensagens
+    if (eq(f, "GetMessageA") or eq(f, "GetMessageW")) return r(0, args);
+    if (eq(f, "DispatchMessageA") or eq(f, "TranslateMessage")) return r(0, args);
+    if (eq(f, "PostQuitMessage")) return r(0, args);
+    if (eq(f, "SendMessageA") or eq(f, "SendMessageW")) return r(0, args);
+    if (eq(f, "wsprintfA") or eq(f, "wsprintfW")) return r(0, args);
+    // ---- KERNEL32 diversos ----
+    if (eq(f, "ChangeDisplaySettingsA")) return r(0, args); // DISP_CHANGE_SUCCESSFUL
+    if (eq(f, "EnumDisplaySettingsA") or eq(f, "EnumDisplaySettingsW")) return r(0, args);
+    if (eq(f, "IsBadCodePtr") or eq(f, "IsBadReadPtr") or eq(f, "IsBadWritePtr")) return r(0, args);
+    if (eq(f, "VirtualProtect")) {
+        const old = arg(cpu, 3);
+        if (valid(cpu, old, 4)) wr(cpu, old, 0x40); // PAGE_EXECUTE_READWRITE
+        return r(1, args);
+    }
+    if (eq(f, "VirtualQuery")) {
+        const p = arg(cpu, 1);
+        if (valid(cpu, p, 28)) {
+            @memset(cpu.mem.buf[p .. p + 28], 0);
+            wr(cpu, p, arg(cpu, 0));      // BaseAddress
+            wr(cpu, p + 12, 0x1000_0000); // RegionSize
+            wr(cpu, p + 16, 0x04);        // MEM_COMMIT
+            wr(cpu, p + 20, 0x40);        // PAGE_EXECUTE_READWRITE
+        }
+        return r(28, args);
+    }
+    if (eq(f, "SetEnvironmentVariableA") or eq(f, "SetEnvironmentVariableW")) return r(1, args);
+    if (eq(f, "SetStdHandle")) return r(1, args);
+    if (eq(f, "GetTimeZoneInformation")) return r(0, args);
+    if (eq(f, "RaiseException")) {
+        core.log.warn("[guest] RaiseException code=0x{x}", .{arg(cpu, 0)});
+        return r(0, args);
+    }
+    if (eq(f, "RtlUnwind")) return r(0, args);
+    if (eq(f, "CancelIo") or eq(f, "GetOverlappedResult") or eq(f, "ReadFileEx")) return r(0, args);
+    // ---- binkw32 (stub: sem vídeo) e d3d8 ----
+    if (eq(f, "_BinkOpen") or eq(f, "_BinkOpenDirectSound") or eq(f, "_BinkSetSoundSystem")) return r(0, args);
+    if (eq(f, "_BinkClose") or eq(f, "_BinkDoFrame") or eq(f, "_BinkNextFrame") or eq(f, "_BinkWait") or eq(f, "_BinkCopyToBuffer")) return r(0, args);
+    if (eq(f, "Direct3DCreate8")) {
+        core.log.info("[guest] *** Direct3DCreate8 chamado pelo JOGO ***", .{});
+        return r(0, args); // TODO: ligar ao DXVK real (gfx/dxvk.zig)
+    }
+    if (eq(f, "ExitProcess") or eq(f, "TerminateProcess")) {
+        core.log.warn("[guest] ExitProcess({d}) — o jogo encerrou (código {d})", .{ arg(cpu, 0), arg(cpu, 0) });
+        return r(0, args);
+    }
     if (eq(f, "GetLocaleInfoA")) return copyStr(cpu, arg(cpu, 2), "C", args);
     if (eq(f, "CompareStringA") or eq(f, "CompareStringW")) return r(2, args); // CSTR_EQUAL
-    if (eq(f, "WideCharToMultiByte") or eq(f, "MultiByteToWideChar")) return r(0, args);
-    if (eq(f, "GetEnvironmentStrings") or eq(f, "GetEnvironmentStringsW")) return r(bump(4), args);
+    if (eq(f, "WideCharToMultiByte") or eq(f, "MultiByteToWideChar")) {
+        // Conversão CP1252/ASCII. cch==-1 => string NUL-terminada (inclui o NUL).
+        const is_w2m = eq(f, "WideCharToMultiByte");
+        const src = arg(cpu, 2);
+        const src_len: i32 = @bitCast(arg(cpu, 3));
+        const dst = arg(cpu, 4);
+        const dst_cap: i32 = @bitCast(arg(cpu, 5));
+        const src_unit: u32 = if (is_w2m) 2 else 1; // wide=2 bytes, ansi=1 byte
+        // Descobre o comprimento efetivo.
+        var n: i32 = src_len;
+        if (src_len < 0) {
+            n = 0;
+            while (valid(cpu, src + @as(u32, @intCast(n)) * src_unit, src_unit)) : (n += 1) {
+                const ch: u32 = if (is_w2m) (cpu.mem.rd8(src + @as(u32, @intCast(n)) * 2) | (@as(u32, cpu.mem.rd8(src + @as(u32, @intCast(n)) * 2 + 1)) << 8)) else cpu.mem.rd8(src + @as(u32, @intCast(n)));
+                if (ch == 0) { n += 1; break; }
+            }
+        }
+        if (dst == 0 or dst_cap <= 0) return r(@intCast(@max(n, 0)), args); // só consulta de tamanho
+        var out: i32 = 0;
+        while (out < n and out < dst_cap) : (out += 1) {
+            const ch: u32 = if (is_w2m) (cpu.mem.rd8(src + @as(u32, @intCast(out)) * 2) | (@as(u32, cpu.mem.rd8(src + @as(u32, @intCast(out)) * 2 + 1)) << 8)) else cpu.mem.rd8(src + @as(u32, @intCast(out)));
+            if (is_w2m) {
+                cpu.mem.wr8(dst + @as(u32, @intCast(out)), @truncate(ch & 0xFF)); // cp1252 ASCII-ish
+            } else {
+                cpu.mem.wr8(dst + @as(u32, @intCast(out)) * 2, @truncate(ch & 0xFF));
+                cpu.mem.wr8(dst + @as(u32, @intCast(out)) * 2 + 1, 0);
+            }
+        }
+        return r(@intCast(@max(n, 0)), args);
+    }
+    if (eq(f, "GetEnvironmentStrings") or eq(f, "GetEnvironmentStringsW")) {
+        const is_w = eq(f, "GetEnvironmentStringsW");
+        const vars = [_][]const u8{
+            "PATH=C:\\WINDOWS\\SYSTEM32;C:\\GAME",
+            "SystemRoot=C:\\WINDOWS",
+            "windir=C:\\WINDOWS",
+            "TEMP=C:\\WINDOWS\\TEMP",
+            "TMP=C:\\WINDOWS\\TEMP",
+        };
+        if (is_w) {
+            // Bloco UTF-16LE com NUL entre vars e NUL NUL no fim.
+            var total: usize = 0;
+            for (vars) |v| total += (v.len + 1) * 2;
+            total += 2; // NUL final extra
+            const p = bump(@intCast(total));
+            if (valid(cpu, p, total)) {
+                var off: u32 = 0;
+                for (vars) |v| {
+                    for (v) |ch| { cpu.mem.wr8(p + off, ch); cpu.mem.wr8(p + off + 1, 0); off += 2; }
+                    cpu.mem.wr8(p + off, 0); cpu.mem.wr8(p + off + 1, 0); off += 2;
+                }
+                cpu.mem.wr8(p + off, 0); cpu.mem.wr8(p + off + 1, 0);
+            }
+            return r(p, args);
+        } else {
+            var total: usize = 0;
+            for (vars) |v| total += v.len + 1;
+            total += 1;
+            const p = bump(@intCast(total));
+            if (valid(cpu, p, total)) {
+                var off: u32 = 0;
+                for (vars) |v| { @memcpy(cpu.mem.buf[p + off .. p + off + v.len], v); off += @intCast(v.len); cpu.mem.wr8(p + off, 0); off += 1; }
+                cpu.mem.wr8(p + off, 0);
+            }
+            return r(p, args);
+        }
+    }
 
     if (eq(f, "GetStdHandle")) return r(0x0B, args); // pseudo-handle (stdout)
     if (eq(f, "GetFileType")) return r(2, args); // FILE_TYPE_CHAR
     if (eq(f, "LoadLibraryA") or eq(f, "GetModuleHandleW")) return r(0x00400000, args);
-    if (eq(f, "GetProcAddress")) return r(0, args); // NULL: usa o fallback do CRT
+    if (eq(f, "GetProcAddress")) {
+        const namep = arg(cpu, 1);
+        if (valid(cpu, namep, 1)) {
+            const s = std.mem.sliceTo(cpu.mem.buf[namep..], 0);
+            std.debug.print("[GetProcAddress] \"{s}\" -> NULL\n", .{s});
+        } else {
+            std.debug.print("[GetProcAddress] ord {d} -> NULL\n", .{namep});
+        }
+        return r(0, args); // NULL: usa o fallback do CRT
+    }
     if (eq(f, "FreeLibrary")) return r(1, args);
 
     return .{ .handled = false, .ret = 0, .args = args };

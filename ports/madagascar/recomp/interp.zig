@@ -48,24 +48,61 @@ pub const Cpu = struct {
         return a;
     }
     pub fn eff_addr_pub(self: *Cpu, m: ir.Mem) u32 { return self.eff_addr(m); }
-    fn readOp(self: *Cpu, o: ir.Operand) u32 {
-        return switch (o) {
-            .reg => |r| self.g(r),
-            .imm => |v| v,
-            .mem => |m| self.mem.rd32(self.eff_addr(m)),
-        };
-    }
-    fn writeOp(self: *Cpu, o: ir.Operand, v: u32) void {
+
+    /// Lê operand com largura w. Para registradores de 8 bits, `breg`/`hreg`
+    /// acessam o byte baixo/alto do registrador de 32 bits correspondente.
+    fn readOpW(self: *Cpu, o: ir.Operand, w: ir.Width) u32 {
+        const mask: u32 = switch (w) { .b8 => 0xFF, .b16 => 0xFFFF, .b32 => 0xFFFF_FFFF };
         switch (o) {
-            .reg => |r| self.setr(r, v),
-            .imm => {},
-            .mem => |m| self.mem.wr32(self.eff_addr(m), v),
+            .reg => |r| return self.g(r) & mask,
+            .breg => |r| return self.g(r) & 0xFF,
+            .hreg => |r| return (self.g(r) >> 8) & 0xFF,
+            .imm => |v| return v & mask,
+            .mem => |m| {
+                const a = self.eff_addr(m);
+                return switch (w) {
+                    .b8 => self.mem.rd8(a),
+                    .b16 => @as(u32, self.mem.rd8(a)) | (@as(u32, self.mem.rd8(a +% 1)) << 8),
+                    .b32 => self.mem.rd32(a),
+                };
+            },
         }
     }
-    fn setFlagsArith(self: *Cpu, r: u32) void {
-        self.zf = r == 0;
-        self.sf = (r & 0x8000_0000) != 0;
+    /// Escreve operand com largura w (preserva os demais bits de registradores).
+    fn writeOpW(self: *Cpu, o: ir.Operand, v: u32, w: ir.Width) void {
+        const mask: u32 = switch (w) { .b8 => 0xFF, .b16 => 0xFFFF, .b32 => 0xFFFF_FFFF };
+        switch (o) {
+            // registrador de 8 bits: só grava o byte baixo (bits altos preservados)
+            .breg => |r| self.setr(r, (self.g(r) & ~@as(u32, 0xFF)) | (v & 0xFF)),
+            .hreg => |r| self.setr(r, (self.g(r) & ~@as(u32, 0xFF00)) | ((v & 0xFF) << 8)),
+            .reg => |r| {
+                // ATENÇÃO: escritas de 8 bits no x86 preservam os bits altos do
+                // registrador; o lifter usa `breg`/`hreg` p/ esses casos. Aqui só
+                // chega 16/32 bits (ou 8 via mem), então mascara é seguro.
+                if (w == .b32) self.setr(r, v) else self.setr(r, (self.g(r) & ~mask) | (v & mask));
+            },
+            .imm => {},
+            .mem => |m| {
+                const a = self.eff_addr(m);
+                switch (w) {
+                    .b8 => self.mem.wr8(a, @truncate(v)),
+                    .b16 => { self.mem.wr8(a, @truncate(v)); self.mem.wr8(a +% 1, @truncate(v >> 8)); },
+                    .b32 => self.mem.wr32(a, v),
+                }
+            },
+        }
     }
+
+    fn readOp(self: *Cpu, o: ir.Operand) u32 { return self.readOpW(o, .b32); }
+    fn writeOp(self: *Cpu, o: ir.Operand, v: u32) void { self.writeOpW(o, v, .b32); }
+    fn setFlagsArithW(self: *Cpu, r32: u32, w: ir.Width) void {
+        const mask: u32 = switch (w) { .b8 => 0xFF, .b16 => 0xFFFF, .b32 => 0xFFFF_FFFF };
+        const r = r32 & mask;
+        self.zf = r == 0;
+        const sign_bit: u32 = switch (w) { .b8 => 0x80, .b16 => 0x8000, .b32 => 0x8000_0000 };
+        self.sf = (r & sign_bit) != 0;
+    }
+    fn setFlagsArith(self: *Cpu, r: u32) void { self.setFlagsArithW(r, .b32); }
 
     pub fn push(self: *Cpu, v: u32) void {
         self.regs[4] -%= 4;
@@ -77,19 +114,37 @@ pub const Cpu = struct {
         return v;
     }
 
-    fn binApply(self: *Cpu, kind: ir.BinKind, a: u32, b: u32) u32 {
+    fn binApplyW(self: *Cpu, kind: ir.BinKind, a: u32, b: u32, w: ir.Width) u32 {
+        const sign_bit: u32 = switch (w) { .b8 => 0x80, .b16 => 0x8000, .b32 => 0x8000_0000 };
         return switch (kind) {
-            .add => blk: { const r = a +% b; self.cf = r < a; self.of = ((a ^ r) & (b ^ r) & 0x8000_0000) != 0; self.setFlagsArith(r); break :blk r; },
-            .sub, .cmp => blk: { const r = a -% b; self.cf = a < b; self.of = ((a ^ b) & (a ^ r) & 0x8000_0000) != 0; self.setFlagsArith(r); break :blk r; },
-            .and_ => blk: { const r = a & b; self.cf = false; self.of = false; self.setFlagsArith(r); break :blk r; },
-            .or_ => blk: { const r = a | b; self.cf = false; self.of = false; self.setFlagsArith(r); break :blk r; },
-            .xor => blk: { const r = a ^ b; self.cf = false; self.of = false; self.setFlagsArith(r); break :blk r; },
-            .test_ => blk: { const r = a & b; self.cf = false; self.of = false; self.setFlagsArith(r); break :blk r; },
+            .add => blk: { const r = a +% b; self.cf = r < a; self.of = ((a ^ r) & (b ^ r) & sign_bit) != 0; self.setFlagsArithW(r, w); break :blk r; },
+            .sub, .cmp => blk: { const r = a -% b; self.cf = a < b; self.of = ((a ^ b) & (a ^ r) & sign_bit) != 0; self.setFlagsArithW(r, w); break :blk r; },
+            .and_ => blk: { const r = a & b; self.cf = false; self.of = false; self.setFlagsArithW(r, w); break :blk r; },
+            .or_ => blk: { const r = a | b; self.cf = false; self.of = false; self.setFlagsArithW(r, w); break :blk r; },
+            .xor => blk: { const r = a ^ b; self.cf = false; self.of = false; self.setFlagsArithW(r, w); break :blk r; },
+            .test_ => blk: { const r = a & b; self.cf = false; self.of = false; self.setFlagsArithW(r, w); break :blk r; },
             .mov => b,
-            .lea => b, // efetivo já calculado em readOp? não: lea usa endereço
-            .imul => blk: { const r = a *% b; self.of = (b != 0 and (r / b) != a); self.cf = self.of; self.setFlagsArith(r); break :blk r; },
+            .lea => b, // efetivo já calculado? não: lea usa endereço
+            .imul => blk: { const r = a *% b; self.of = (b != 0 and (r / b) != a); self.cf = self.of; self.setFlagsArithW(r, w); break :blk r; },
+            .adc => blk: {
+                const c: u32 = if (self.cf) 1 else 0;
+                const r = a +% b +% c;
+                self.cf = r < a or (c == 1 and r == a);
+                self.of = ((a ^ r) & (b ^ r) & sign_bit) != 0;
+                self.setFlagsArithW(r, w);
+                break :blk r;
+            },
+            .sbb => blk: {
+                const c: u32 = if (self.cf) 1 else 0;
+                const r = a -% b -% c;
+                self.cf = a < b or (c == 1 and a == b);
+                self.of = ((a ^ b) & (a ^ r) & sign_bit) != 0;
+                self.setFlagsArithW(r, w);
+                break :blk r;
+            },
         };
     }
+    fn binApply(self: *Cpu, kind: ir.BinKind, a: u32, b: u32) u32 { return self.binApplyW(kind, a, b, .b32); }
 
     fn cond(self: *Cpu, cc: u8) bool {
         return switch (cc) {
@@ -120,28 +175,40 @@ pub const Cpu = struct {
                     const addr = switch (b.src) { .mem => |m| self.eff_addr(m), else => self.readOp(b.src) };
                     self.writeOp(b.dst, addr);
                 } else if (b.kind == .cmp or b.kind == .test_) {
-                    _ = self.binApply(b.kind, self.readOp(b.dst), self.readOp(b.src));
+                    _ = self.binApplyW(b.kind, self.readOpW(b.dst, b.w), self.readOpW(b.src, b.w), b.w);
                 } else {
-                    const r = self.binApply(b.kind, self.readOp(b.dst), self.readOp(b.src));
-                    self.writeOp(b.dst, r);
+                    const r = self.binApplyW(b.kind, self.readOpW(b.dst, b.w), self.readOpW(b.src, b.w), b.w);
+                    self.writeOpW(b.dst, r, b.w);
                 }
             },
             .incdec => |d| {
-                const v = self.readOp(d.dst);
-                const r = if (d.is_inc) v +% 1 else v -% 1;
-                self.writeOp(d.dst, r);
-                self.setFlagsArith(r);
+                const v = self.readOpW(d.dst, d.w);
+                const mask: u32 = switch (d.w) { .b8 => 0xFF, .b16 => 0xFFFF, .b32 => 0xFFFF_FFFF };
+                const r = if (d.is_inc) (v +% 1) & mask else (v -% 1) & mask;
+                self.writeOpW(d.dst, r, d.w);
+                self.setFlagsArithW(r, d.w);
             },
             .shift => |s| {
-                const v = self.readOp(s.dst);
+                const v = self.readOpW(s.dst, s.w);
                 const sh: u5 = @intCast(if (s.amount == 0xFF) (self.regs[1] & 31) else (s.amount & 31));
                 const r: u32 = switch (s.kind) {
                     .shl => v << sh,
                     .shr => v >> sh,
                     .sar => @bitCast(@as(i32, @bitCast(v)) >> sh),
                 };
-                self.writeOp(s.dst, r);
-                self.setFlagsArith(r);
+                self.writeOpW(s.dst, r, s.w);
+                self.setFlagsArithW(r, s.w);
+            },
+            .unary => |u| {
+                const mask: u32 = switch (u.w) { .b8 => 0xFF, .b16 => 0xFFFF, .b32 => 0xFFFF_FFFF };
+                const v = self.readOpW(u.dst, u.w);
+                const r: u32 = switch (u.kind) {
+                    .not_ => (~v) & mask,
+                    .neg => (0 -% v) & mask,
+                };
+                if (u.kind == .neg) self.cf = v != 0;
+                self.writeOpW(u.dst, r, u.w);
+                self.setFlagsArithW(r, u.w);
             },
             .nop => {},
             .jmp => |t| self.eip = t,
@@ -184,6 +251,7 @@ pub const Cpu = struct {
                 const v: u32 = if (self.cond(s.cc)) 1 else 0;
                 switch (s.dst) {
                     .reg => |r| self.setr(r, v),
+                    .breg, .hreg => self.writeOpW(s.dst, v, .b8),
                     .mem => |m| self.mem.wr8(self.eff_addr(m), @intCast(v)),
                     .imm => {},
                 }
@@ -209,6 +277,27 @@ pub const Cpu = struct {
                     self.regs[7] +%= step;
                 }
                 self.regs[1] = 0;
+            },
+            .rep_cmps => |dword| {
+                const step: u32 = if (dword) 4 else 1;
+                while (self.regs[1] != 0) : (self.regs[1] -= 1) {
+                    const a: u32 = if (dword) self.mem.rd32(self.regs[6]) else self.mem.rd8(self.regs[6]);
+                    const b: u32 = if (dword) self.mem.rd32(self.regs[7]) else self.mem.rd8(self.regs[7]);
+                    _ = self.binApplyW(.cmp, a, b, if (dword) .b32 else .b8);
+                    self.regs[6] +%= step;
+                    self.regs[7] +%= step;
+                    if (a != b) break; // repz pára na primeira diferença
+                }
+            },
+            .rep_scas => |dword| {
+                const step: u32 = if (dword) 4 else 1;
+                while (self.regs[1] != 0) : (self.regs[1] -= 1) {
+                    const a: u32 = if (dword) self.regs[0] else (self.regs[0] & 0xFF);
+                    const b: u32 = if (dword) self.mem.rd32(self.regs[7]) else self.mem.rd8(self.regs[7]);
+                    _ = self.binApplyW(.cmp, a, b, if (dword) .b32 else .b8);
+                    self.regs[7] +%= step;
+                    if (a != b) break;
+                }
             },
         }
     }
