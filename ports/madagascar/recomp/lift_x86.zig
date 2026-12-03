@@ -7,6 +7,35 @@ const ir = @import("ir.zig");
 
 pub const Error = error{ Unsupported, Truncated };
 
+/// Base de segmento FS/GS no guest: a TEB do Windows vive aqui. O interpretador
+/// mapeia `fs:[X]` para `mem[FS_BASE + X]`. Os campos da TEB são inicializados
+/// pelo run_game antes da execução (fs:[0]=SEH, fs:[0x18]=self, fs:[0x2C]=TLS…).
+pub const FS_BASE: u32 = 0x0030_0000;
+
+/// Soma FS_BASE ao deslocamento de todo operando de memória absoluto gerado pela
+/// instrução com prefixo de segmento (aproxima `fs:[disp]`).
+fn addSegBase(ops: []ir.Op, base: u32) void {
+    for (ops) |*op| {
+        switch (op.*) {
+            .bin => |*b| addSegOperand(&b.dst, base),
+            .incdec => |*d| addSegOperand(&d.dst, base),
+            .shift => |*s| addSegOperand(&s.dst, base),
+            .unary => |*u| addSegOperand(&u.dst, base),
+            .muldiv => |*m| addSegOperand(&m.src, base),
+            .movzx => |*m| addSegOperand(&m.src, base),
+            .push_op => |*o| addSegOperand(o, base),
+            else => {},
+        }
+    }
+}
+
+fn addSegOperand(o: *ir.Operand, base: u32) void {
+    switch (o.*) {
+        .mem => |*m| { if (m.base == null and m.index == null) m.disp +%= @bitCast(base); },
+        else => {},
+    }
+}
+
 fn reg32(n: u3) ir.Reg {
     return switch (n) {
         0 => .eax, 1 => .ecx, 2 => .edx, 3 => .ebx,
@@ -159,8 +188,22 @@ pub const Lifter = struct {
             const n = self.liftOneInner(a, b, off + 1, true) catch |e| return e;
             return n + 1;
         }
-        if (op == 0x67 or op == 0x2E or op == 0x3E or op == 0x26 or op == 0x36 or op == 0x64 or op == 0x65) {
+        if (op == 0x67 or op == 0x2E or op == 0x3E or op == 0x26 or op == 0x36) {
             const n = self.liftOneInner(a, b, off + 1, size16) catch |e| return e;
+            return n + 1;
+        }
+        // Prefixo de segmento FS (0x64): a TEB fica em FS_BASE. Ajusta o disp dos
+        // operandos de memória gerados pela instrução seguinte (+FS_BASE).
+        if (op == 0x64) {
+            const start = b.ops.items.len;
+            const n = self.liftOneInner(a, b, off + 1, size16) catch |e| return e;
+            addSegBase(b.ops.items[start..], FS_BASE);
+            return n + 1;
+        }
+        if (op == 0x65) { // GS: idem (mesma base, aprox.)
+            const start = b.ops.items.len;
+            const n = self.liftOneInner(a, b, off + 1, size16) catch |e| return e;
+            addSegBase(b.ops.items[start..], FS_BASE);
             return n + 1;
         }
         if (op == 0xF0) { // lock: ignora o prefixo

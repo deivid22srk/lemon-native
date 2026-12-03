@@ -72,6 +72,17 @@ pub fn main() !void {
     // checagem específica: IAT de GetCommandLineA (chamada em 0x5ca068)
     std.debug.print("verif [0x5ca068] = 0x{x:0>8}\n", .{std.mem.readInt(u32, mem[0x5ca068..][0..4], .little)});
 
+    // TEB mínima em FS_BASE (o CRT/RenderWare usam fs:[0]=SEH e fs:[0x18]=self).
+    {
+        const fsb = recomp.lift_x86.FS_BASE;
+        const tib: u32 = 0x0031_0000;
+        // fs:[0x18] = TEB self; fs:[0]  = SEH chain (aponta p/ um nó em FS_BASE+0x100)
+        std.mem.writeInt(u32, mem[fsb + 0x18 ..][0..4], tib, .little);
+        std.mem.writeInt(u32, mem[fsb + 0x00 ..][0..4], fsb + 0x100, .little);
+        std.mem.writeInt(u32, mem[fsb + 0x04 ..][0..4], 0xFFFF_FFFF, .little); // fim da SEH (-1)
+        std.mem.writeInt(u32, mem[fsb + 0x2C ..][0..4], 0x0032_0000, .little); // TLS array
+    }
+
     var lf = recomp.lift_x86.Lifter{ .code = code, .base_va = base };
     var cpu = recomp.interp.Cpu{ .eip = p.image_base + p.entry_point, .mem = .{ .buf = mem } };
     cpu.regs[4] = @intCast(IMAGE_SIZE - 0x1000); // pilha
