@@ -4,6 +4,37 @@ Atualizar a cada marco. Formato: data, o que foi feito, evidência, próximo pas
 
 ---
 
+## 2026-12-03 — M8: **interpretador roda 1,58 MILHÃO de passos do jogo** 🚀
+
+Após uma série de correções de fidelidade do interpretador x86/x87, o `Game.exe`
+executa **~1.584.700 passos** (antes travava aos 543 mil) e chama **61 imports Win32**
+— passa de todo o init gráfico e chega às fases de janela/thread do engine.
+
+**Bugs reais corrigidos (cada um destravou mais execução):**
+- **`FLDCW` (D9/5) era ESCRITA de 4 bytes** (deve ser LEITURA de 2). Ele
+  sobrescrevia o **endereço de retorno** de `0x4d7c45` → `0x4d0000`, corrompendo o
+  fluxo. Correção: `/5` lê (rd16), `/7` escreve (wr16). **Destravou 811k → 1,58M.**
+- **prefácio `fs:`/`gs:` (0x64/0x65)**: `fs:[0]` lia o endereço 0 (cabeçalho `MZ`).
+  Agora há uma **TEB mínima** em `FS_BASE` (SEH em fs:[0], self em fs:[0x18], TLS em
+  fs:[0x2C]) e o lifter soma `FS_BASE` aos operandos com prefixo FS.
+- **código além do `.text`**: o jogo também executa a seção **`_rwcseg`** (contígua
+  ao `.text`); o interpretador agora cobre todo esse intervalo.
+- `mul/imul/div/idiv` (grupo 3), `jecxz`, `loop/loope/loopne`, `sahf/lahf`, `cwde`,
+  `enter`, `cld/std`, `xchg` reg/mem e de byte, `movzx/setcc` com `ah/ch/dh/bh`,
+  operand-size 16 nos grupos `mov/test/arith/cmp`, FPU (fld/fstp/fadd/fmul/fsub/fdiv/
+  fcom/fcompp/fsqrt/f2xm1/fyl2x/fpatan/fsin/fcos/…) nas formas mem e registrador.
+- Shims: `timeBeginPeriod/timeEndPeriod/timeGetDevCaps`, `CreateThread`,
+  `CreateSemaphoreA`, arquivos reais (`CreateFileA/ReadFile/SetFilePointer/…`).
+
+**Evidência:** log do `run-game` (`passos: 1584714 | imports: 61`). O replay fiel do
+pipeline D3D8 continua renderizando (`docs/screenshots/*-madagascar-replay.png`).
+
+### Bloqueio atual
+A execução para num `call [edx+0x3c]` (`0x4f1eec`) — um objeto do engine cuja vtable
+ainda contém um ponteiro nulo. É mais init da RenderWare a destravar (incremental).
+
+---
+
 ## 2026-12-03 — M7: **o JOGO executa o pipeline D3D8 completo** (199 chamadas reais) 🎯🎯
 
 Com **objetos COM-sombra** (`gfx/com.zig` + `gfx/shadow.zig`) integrados ao
