@@ -25,6 +25,40 @@ pub const Cpu = struct {
     zf: bool = false, sf: bool = false, cf: bool = false, of: bool = false,
     mem: Mem,
     steps: u64 = 0,
+    // FPU x87: pilha de 8 registradores double + topo + status word.
+    st: [8]f64 = [_]f64{0} ** 8,
+    ftop: u3 = 0,
+    fsw: u16 = 0, // status word (C0-C3 + top)
+    fcw: u16 = 0x037F, // control word (round nearest, 64-bit precision)
+
+    fn stGet(self: *Cpu, i: u3) f64 { return self.st[(@as(usize, self.ftop) + i) & 7]; }
+    fn stSet(self: *Cpu, i: u3, v: f64) void { self.st[(@as(usize, self.ftop) + i) & 7] = v; }
+    fn fpush(self: *Cpu, v: f64) void {
+        self.ftop = self.ftop -% 1;
+        self.st[self.ftop & 7] = v;
+    }
+    fn fpop(self: *Cpu) f64 {
+        const v = self.st[self.ftop & 7];
+        self.ftop = self.ftop +% 1;
+        return v;
+    }
+    fn fswSet(self: *Cpu, base: u16) void {
+        self.fsw = (base & 0x3F) | (@as(u16, self.ftop) << 11);
+    }
+    /// Define C0/C2/C3 a partir de uma comparação (como o x87 faz).
+    fn fcmpSet(self: *Cpu, a: f64, b: f64) void {
+        var c: u16 = 0;
+        if (std.math.isNan(a) or std.math.isNan(b)) {
+            c = 0x0100; // C0=1, C2=1, C3=1 (unordered)
+        } else if (a > b) {
+            c = 0;
+        } else if (a < b) {
+            c = 0x0100;
+        } else {
+            c = 0x4000;
+        }
+        self.fsw = (self.fsw & ~@as(u16, 0x4500)) | c | (@as(u16, self.ftop) << 11);
+    }
 
     fn g(self: *Cpu, r: ir.Reg) u32 {
         return switch (r) {
@@ -160,6 +194,236 @@ pub const Cpu = struct {
         };
     }
 
+    /// FPU x87 — subconjunto sólido usado pela RenderWare (ver docs/RUNTIME.md).
+    /// `op` = D8..DF; `reg` = campo reg do ModRM; `mem` != null = forma de memória.
+    /// FPU x87 — subconjunto sólido usado pela RenderWare. A forma (mem/registrador)
+    /// e a operação dependem do byte ModRM completo.
+    fn execFpu(self: *Cpu, op: u8, modrm: u8, mem_opt: ?ir.Mem) void {
+        const mod: u2 = @intCast(modrm >> 6);
+        const reg: u3 = @intCast((modrm >> 3) & 7);
+        const i: u3 = @intCast(modrm & 7);
+        const is_mem = (mod != 3);
+        const mem = mem_opt;
+
+        const loadF = struct {
+            fn f(m: ir.Mem, c: *Cpu, dword: bool) f64 {
+                const a = c.eff_addr(m);
+                if (dword) return @as(f32, @bitCast(c.mem.rd32(a)));
+                const lo = c.mem.rd32(a);
+                const hi = c.mem.rd32(a +% 4);
+                return @bitCast(@as(u64, lo) | (@as(u64, hi) << 32));
+            }
+        }.f;
+        const storeF = struct {
+            fn f(m: ir.Mem, c: *Cpu, dword: bool, v: f64) void {
+                const a = c.eff_addr(m);
+                if (dword) {
+                    const f32v: f32 = @floatCast(v);
+                    c.mem.wr32(a, @bitCast(f32v));
+                } else {
+                    const bits: u64 = @bitCast(v);
+                    c.mem.wr32(a, @truncate(bits));
+                    c.mem.wr32(a +% 4, @truncate(bits >> 32));
+                }
+            }
+        }.f;
+        const loadI = struct {
+            fn f(m: ir.Mem, c: *Cpu, word: bool) f64 {
+                const a = c.eff_addr(m);
+                if (word) {
+                    const w16: u16 = @as(u16, c.mem.rd8(a)) | (@as(u16, c.mem.rd8(a +% 1)) << 8);
+                    return @floatFromInt(@as(i16, @bitCast(w16)));
+                }
+                return @floatFromInt(@as(i32, @bitCast(c.mem.rd32(a))));
+            }
+        }.f;
+        const storeI = struct {
+            fn f(m: ir.Mem, c: *Cpu, word: bool, v: f64) void {
+                const a = c.eff_addr(m);
+                if (word) {
+                    const iv: i16 = @intFromFloat(v);
+                    const u: u16 = @bitCast(iv);
+                    c.mem.wr8(a, @truncate(u));
+                    c.mem.wr8(a +% 1, @truncate(u >> 8));
+                } else {
+                    const iv: i32 = @intFromFloat(v);
+                    c.mem.wr32(a, @bitCast(iv));
+                }
+            }
+        }.f;
+
+        switch (op) {
+            0xD8 => if (is_mem) {
+                const v = loadF(mem.?, self, true);
+                switch (reg) {
+                    0 => self.stSet(0, self.stGet(0) + v),
+                    1 => self.stSet(0, self.stGet(0) * v),
+                    2 => self.fcmpSet(self.stGet(0), v),
+                    3 => { self.fcmpSet(self.stGet(0), v); _ = self.fpop(); },
+                    4 => self.stSet(0, self.stGet(0) - v),
+                    5 => self.stSet(0, v - self.stGet(0)),
+                    6 => self.stSet(0, self.stGet(0) / v),
+                    7 => self.stSet(0, v / self.stGet(0)),
+                }
+            } else switch (reg) {
+                0 => self.stSet(0, self.stGet(0) + self.stGet(i)),
+                1 => self.stSet(0, self.stGet(0) * self.stGet(i)),
+                2 => self.fcmpSet(self.stGet(0), self.stGet(i)),
+                3 => { self.fcmpSet(self.stGet(0), self.stGet(i)); _ = self.fpop(); },
+                4 => self.stSet(0, self.stGet(0) - self.stGet(i)),
+                5 => self.stSet(0, self.stGet(i) - self.stGet(0)),
+                6 => self.stSet(0, self.stGet(0) / self.stGet(i)),
+                7 => self.stSet(0, self.stGet(i) / self.stGet(0)),
+            },
+            0xD9 => if (is_mem) {
+                switch (reg) {
+                    0 => self.fpush(loadF(mem.?, self, true)),
+                    2 => storeF(mem.?, self, true, self.stGet(0)),
+                    3 => { storeF(mem.?, self, true, self.stGet(0)); _ = self.fpop(); },
+                    4 => self.fcw = @truncate(self.mem.rd32(self.eff_addr(mem.?))),
+                    5 => self.mem.wr32(self.eff_addr(mem.?), self.fcw),
+                    7 => self.mem.wr32(self.eff_addr(mem.?), self.fcw),
+                    else => {},
+                }
+            } else switch (modrm) {
+                0xC0...0xC7 => self.fpush(self.stGet(i)), // fld st(i)
+                0xC8...0xCF => { const t = self.stGet(i); self.stSet(i, self.stGet(0)); self.stSet(0, t); }, // fxch
+                0xD0 => { // fnop
+                },
+                0xE0 => { self.stSet(0, -self.stGet(0)); }, // fchs
+                0xE1 => { self.stSet(0, @abs(self.stGet(0))); }, // fabs
+                0xE4 => { self.stSet(0, @floor(self.stGet(0))); }, // ftst ~
+                0xE5 => {}, // fxam
+                0xE8 => self.fpush(1.0), // fld1
+                0xE9 => self.fpush(3.321928094887362), // fldl2t = log2(10)
+                0xEA => self.fpush(1.4426950408889634), // fldl2e = log2(e)
+                0xEB => self.fpush(3.141592653589793), // fldpi
+                0xEC => self.fpush(0.3010299956639812), // fldlg2 = log10(2)
+                0xED => self.fpush(0.6931471805599453), // fldln2 = ln(2)
+                0xEE => self.fpush(0.0), // fldz
+                0xF0...0xF7 => { self.fcmpSet(self.stGet(0), self.stGet(i)); }, // f2xm1~ / fprem etc (aprox)
+                0xFC...0xFF => {}, // frndint/fscale/fsin/fcos (aprox)
+                else => {},
+            },
+            0xDA => if (is_mem) {
+                const v = loadI(mem.?, self, false);
+                switch (reg) {
+                    0 => self.stSet(0, self.stGet(0) + v),
+                    1 => self.stSet(0, self.stGet(0) * v),
+                    4 => self.stSet(0, self.stGet(0) - v),
+                    5 => self.stSet(0, v - self.stGet(0)),
+                    6 => self.stSet(0, self.stGet(0) / v),
+                    7 => self.stSet(0, v / self.stGet(0)),
+                    else => {},
+                }
+            } else switch (modrm) {
+                0xC0...0xC7 => { self.stSet(i, self.stGet(i) + self.stGet(0)); _ = self.fpop(); }, // faddp (DA)
+                else => {
+                    // fcmov (DA C0..DF) e fucompp (DA E9)
+                    if (modrm == 0xE9) { _ = self.fpop(); _ = self.fpop(); }
+                },
+            },
+            0xDB => if (is_mem) {
+                switch (reg) {
+                    0 => self.fpush(loadI(mem.?, self, false)),
+                    2 => storeI(mem.?, self, false, self.stGet(0)),
+                    3 => { storeI(mem.?, self, false, self.stGet(0)); _ = self.fpop(); },
+                    5 => self.fpush(loadF(mem.?, self, false)),
+                    7 => { storeF(mem.?, self, false, self.stGet(0)); _ = self.fpop(); },
+                    else => {},
+                }
+            } else switch (modrm) {
+                0xE0 => {}, // fneni
+                0xE2 => { // fnclex
+                },
+                0xE3 => {}, // fninit
+                0xE4 => {}, // fnsetpm
+                else => {},
+            },
+            0xDC => if (is_mem) {
+                const v = loadF(mem.?, self, false);
+                switch (reg) {
+                    0 => self.stSet(0, self.stGet(0) + v),
+                    1 => self.stSet(0, self.stGet(0) * v),
+                    2 => self.fcmpSet(self.stGet(0), v),
+                    3 => { self.fcmpSet(self.stGet(0), v); _ = self.fpop(); },
+                    4 => self.stSet(0, self.stGet(0) - v),
+                    5 => self.stSet(0, v - self.stGet(0)),
+                    6 => self.stSet(0, self.stGet(0) / v),
+                    7 => self.stSet(0, v / self.stGet(0)),
+                }
+            } else switch (reg) {
+                // dst é st(i) (não st(0)): st(i) = st(i) OP st(0), operandos invertidos
+                0 => self.stSet(i, self.stGet(i) + self.stGet(0)),
+                1 => self.stSet(i, self.stGet(i) * self.stGet(0)),
+                2 => self.fcmpSet(self.stGet(i), self.stGet(0)),
+                3 => { self.fcmpSet(self.stGet(i), self.stGet(0)); _ = self.fpop(); },
+                4 => self.stSet(i, self.stGet(i) - self.stGet(0)),
+                5 => self.stSet(i, self.stGet(0) - self.stGet(i)),
+                6 => self.stSet(i, self.stGet(i) / self.stGet(0)),
+                7 => self.stSet(i, self.stGet(0) / self.stGet(i)),
+            },
+            0xDD => if (is_mem) {
+                switch (reg) {
+                    0 => self.fpush(loadF(mem.?, self, false)),
+                    1 => {}, // fisttp m64int (aprox)
+                    2 => storeF(mem.?, self, false, self.stGet(0)),
+                    3 => { storeF(mem.?, self, false, self.stGet(0)); _ = self.fpop(); },
+                    4 => {}, 5 => {}, 6 => {},
+                    7 => self.mem.wr32(self.eff_addr(mem.?), self.fcw),
+                }
+            } else switch (modrm) {
+                0xC0...0xC7 => {}, // ffree st(i) / fld/fxch
+                0xD0 => {}, // fst st(i)
+                0xD8 => {}, // fstp st(i)
+                0xE0 => { self.stSet(i, -self.stGet(i)); }, // fchs st(i) ~
+                0xE8 => {}, // fucom st(i)
+                0xE9 => self.fcmpSet(self.stGet(0), self.stGet(i)), // fucomp
+                else => {},
+            },
+            0xDE => if (is_mem) {
+                const v = loadI(mem.?, self, true);
+                switch (reg) {
+                    0 => self.stSet(0, self.stGet(0) + v),
+                    1 => self.stSet(0, self.stGet(0) * v),
+                    2 => self.fcmpSet(self.stGet(0), v),
+                    3 => { self.fcmpSet(self.stGet(0), v); _ = self.fpop(); },
+                    4 => self.stSet(0, self.stGet(0) - v),
+                    5 => self.stSet(0, v - self.stGet(0)),
+                    6 => self.stSet(0, self.stGet(0) / v),
+                    7 => self.stSet(0, v / self.stGet(0)),
+                }
+            } else switch (modrm) {
+                0xC0...0xC7 => { self.stSet(i, self.stGet(i) + self.stGet(0)); _ = self.fpop(); }, // faddp
+                0xC8...0xCF => { self.stSet(i, self.stGet(i) * self.stGet(0)); _ = self.fpop(); }, // fmulp
+                0xE0...0xE7 => { self.stSet(i, self.stGet(i) - self.stGet(0)); _ = self.fpop(); }, // fsubrp (DE E0+)
+                0xE8...0xEF => { self.stSet(i, self.stGet(0) - self.stGet(i)); _ = self.fpop(); }, // fsubp
+                0xF0...0xF7 => { self.stSet(i, self.stGet(0) / self.stGet(i)); _ = self.fpop(); }, // fdivrp
+                0xF8...0xFF => { self.stSet(i, self.stGet(i) / self.stGet(0)); _ = self.fpop(); }, // fdivp
+                else => {},
+            },
+            0xDF => if (is_mem) {
+                switch (reg) {
+                    0 => self.fpush(loadI(mem.?, self, true)),
+                    1 => {}, // fisttp m16int
+                    2 => storeI(mem.?, self, true, self.stGet(0)),
+                    3 => { storeI(mem.?, self, true, self.stGet(0)); _ = self.fpop(); },
+                    4 => {}, // fbld
+                    5 => self.fpush(loadI(mem.?, self, false)), // fild m64
+                    6 => {}, // fbstp
+                    7 => { storeI(mem.?, self, false, self.stGet(0)); _ = self.fpop(); },
+                }
+            } else switch (modrm) {
+                0xE0 => self.regs[0] = (self.regs[0] & 0xFFFF_0000) | self.fsw, // fnstsw ax
+                0xC0...0xC7 => {}, // ffreep
+                0xE8...0xEF => { self.fcmpSet(self.stGet(0), self.stGet(i)); _ = self.fpop(); }, // fucomip
+                0xF0...0xF7 => { self.fcmpSet(self.stGet(0), self.stGet(i)); _ = self.fpop(); }, // fcomip
+                else => {},
+            },
+            else => {},
+        }
+        self.fswSet(self.fsw);
+    }
     /// Executa uma op da IR. Retorna true se deve continuar.
     pub fn exec(self: *Cpu, op: ir.Op) void {
         switch (op) {
@@ -211,6 +475,7 @@ pub const Cpu = struct {
                 self.setFlagsArithW(r, u.w);
             },
             .nop => {},
+            .fpu => |f| self.execFpu(f.op, f.modrm, f.mem),
             .jmp => |t| self.eip = t,
             .call => |t| { self.push(self.eip); self.eip = t; },
             .ret => self.eip = self.pop(),

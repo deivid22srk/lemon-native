@@ -368,8 +368,10 @@ pub const Lifter = struct {
             // semântica da FPU fica pendente (ver DECISIONS D3). Sem isso o scanner
             // dessincroniza e a cobertura despenca.
             0xD8, 0xD9, 0xDA, 0xDB, 0xDC, 0xDD, 0xDE, 0xDF => {
+                const modrm = try self.read8(off + 1);
                 const md = try self.decodeModRM(off + 1);
-                try b.ops.append(a, .nop);
+                const mem_op: ?ir.Mem = if (md.rm == .mem) md.rm.mem else null;
+                try b.ops.append(a, .{ .fpu = .{ .op = op, .modrm = modrm, .mem = mem_op } });
                 return 1 + md.size;
             },
             0xF7 => { // group3: test[imm32|16] / not/neg/mul/imul/div/idiv

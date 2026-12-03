@@ -49,6 +49,10 @@ pub const Op = union(enum) {
     shift: struct { kind: ShiftKind, dst: Operand, amount: u8, w: Width = .b32 },
     /// unaria: dst = NOT/NEG dst (com largura)
     unary: struct { kind: UnaryKind, dst: Operand, w: Width = .b32 },
+    /// FPU x87: `op` = opcode D8..DF; `reg` = campo reg do ModRM (seleciona a
+    /// operação); se `mem` != null, é a forma de memória (fld/fstp/fadd m32/m64…),
+    /// senão a forma de registrador (st(0)..st(7) via `reg`).
+    fpu: struct { op: u8, modrm: u8, mem: ?Mem = null },
     /// não faz nada
     nop,
     /// jmp relativo (destino absoluto do guest)
