@@ -288,11 +288,10 @@ pub const Cpu = struct {
             } else switch (modrm) {
                 0xC0...0xC7 => self.fpush(self.stGet(i)), // fld st(i)
                 0xC8...0xCF => { const t = self.stGet(i); self.stSet(i, self.stGet(0)); self.stSet(0, t); }, // fxch
-                0xD0 => { // fnop
-                },
+                0xD0 => {}, // fnop
                 0xE0 => { self.stSet(0, -self.stGet(0)); }, // fchs
                 0xE1 => { self.stSet(0, @abs(self.stGet(0))); }, // fabs
-                0xE4 => { self.stSet(0, @floor(self.stGet(0))); }, // ftst ~
+                0xE4 => { self.fcmpSet(self.stGet(0), 0.0); }, // ftst
                 0xE5 => {}, // fxam
                 0xE8 => self.fpush(1.0), // fld1
                 0xE9 => self.fpush(3.321928094887362), // fldl2t = log2(10)
@@ -301,8 +300,45 @@ pub const Cpu = struct {
                 0xEC => self.fpush(0.3010299956639812), // fldlg2 = log10(2)
                 0xED => self.fpush(0.6931471805599453), // fldln2 = ln(2)
                 0xEE => self.fpush(0.0), // fldz
-                0xF0...0xF7 => { self.fcmpSet(self.stGet(0), self.stGet(i)); }, // f2xm1~ / fprem etc (aprox)
-                0xFC...0xFF => {}, // frndint/fscale/fsin/fcos (aprox)
+                0xF0 => self.stSet(0, std.math.pow(f64, 2.0, self.stGet(0)) - 1.0), // f2xm1
+                0xF1 => { // fyl2x: st(1) = st(1)*log2(st(0)); pop
+                    const r = self.stGet(1) * (std.math.log2(self.stGet(0)));
+                    _ = self.fpop();
+                    self.stSet(0, r);
+                },
+                0xF2 => { // fptan: st(0)=tan, push 1.0
+                    const r = std.math.tan(self.stGet(0));
+                    self.stSet(0, r);
+                    self.fpush(1.0);
+                },
+                0xF3 => { // fpatan: st(1) = atan2(st(1), st(0)); pop
+                    const r = std.math.atan2(self.stGet(1), self.stGet(0));
+                    _ = self.fpop();
+                    self.stSet(0, r);
+                },
+                0xF4 => { // fxtract: st(0)=exponent, push mantissa
+                    const v = self.stGet(0);
+                    const e = @floor(std.math.log2(@abs(v)));
+                    self.stSet(0, e);
+                    self.fpush(v / std.math.pow(f64, 2.0, e));
+                },
+                0xF5 => {}, 0xF6 => {}, 0xF7 => {}, // fprem1/fdecstp/fincstp
+                0xF8 => { // fprem: st(0) = st(0) - trunc(st(0)/st(1))*st(1) (aproximado simples)
+                    const a = self.stGet(0);
+                    const b = self.stGet(1);
+                    if (b != 0) self.stSet(0, @rem(a, b));
+                },
+                0xF9 => self.stSet(0, self.stGet(1) * std.math.log2(self.stGet(0) + 1.0)), // fyl2xp1
+                0xFA => self.stSet(0, @sqrt(self.stGet(0))), // fsqrt
+                0xFB => { // fsincos: st(0)=sin, push cos
+                    const v = self.stGet(0);
+                    self.stSet(0, std.math.sin(v));
+                    self.fpush(std.math.cos(v));
+                },
+                0xFC => self.stSet(0, @round(self.stGet(0))), // frndint
+                0xFD => self.stSet(0, self.stGet(0) * std.math.pow(f64, 2.0, @round(self.stGet(1)))), // fscale
+                0xFE => self.stSet(0, std.math.sin(self.stGet(0))), // fsin
+                0xFF => self.stSet(0, std.math.cos(self.stGet(0))), // fcos
                 else => {},
             },
             0xDA => if (is_mem) {

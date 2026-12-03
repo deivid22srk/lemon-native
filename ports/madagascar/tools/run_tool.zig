@@ -77,6 +77,13 @@ pub fn main() !void {
     cpu.regs[4] = @intCast(IMAGE_SIZE - 0x1000); // pilha
     cpu.regs[5] = cpu.regs[4];
 
+    // Pasta do jogo p/ os shims de arquivo (LEMON_GAME_DIR ou a pasta do exe).
+    if (std.posix.getenv("LEMON_GAME_DIR")) |d| {
+        runtime.shim_dispatch.setGameDir(d);
+    } else if (std.fs.path.dirname(args[1])) |d| {
+        runtime.shim_dispatch.setGameDir(d);
+    }
+
     // Objetos COM-sombra para D3D8: deixam o jogo avançar pelo init gráfico e
     // registram a sequência REAL de chamadas D3D8 que o engine faz.
     var shadow = gfx.shadow.Shadow.init(a, mem);
@@ -161,6 +168,16 @@ pub fn main() !void {
         const rva = cpu.eip -% base;
         if (rva >= code.len) {
             std.debug.print("EIP fora do .text: 0x{x:0>8}\n", .{cpu.eip});
+            if (dbg) {
+                std.debug.print("--- CADEIA DE CHAMADAS (varredura da pilha) ---\n", .{});
+                var si: u32 = 0;
+                while (si < 96) : (si += 1) {
+                    const v = cpu.mem.rd32(cpu.regs[4] + si * 4);
+                    if (v >= 0x401000 and v < 0x5c8ba2) {
+                        std.debug.print("  [esp+{d:>3}] = 0x{x:0>8}  <-- codigo\n", .{ si * 4, v });
+                    }
+                }
+            }
             break;
         }
         if (shimIndex(cpu.eip, imports.items.len) == null and cpu.eip < p.image_base) {

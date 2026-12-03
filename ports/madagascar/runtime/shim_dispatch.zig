@@ -18,6 +18,41 @@ var tls_next: u32 = 0;
 var cmdline_a: u32 = 0;
 var cmdline_w: u32 = 0;
 
+// ---- Arquivos reais mapeados p/ a pasta do jogo (LEMON_GAME_DIR) ----
+const OpenFile = struct { file: std.fs.File, size: u64, pos: u64 };
+var open_files: [64]?OpenFile = [_]?OpenFile{null} ** 64;
+var game_dir_buf: [1024]u8 = undefined;
+var game_dir: []const u8 = "";
+
+pub fn setGameDir(dir: []const u8) void {
+    const n = @min(dir.len, game_dir_buf.len);
+    @memcpy(game_dir_buf[0..n], dir[0..n]);
+    game_dir = game_dir_buf[0..n];
+}
+
+fn translateWinPath(win: []const u8, buf: []u8) []const u8 {
+    var tmp: [4096]u8 = undefined;
+    var n: usize = 0;
+    var i: usize = 0;
+    if (win.len >= 3 and win[1] == ':' and (win[2] == '\\' or win[2] == '/')) i = 3;
+    while (i < win.len and n + 1 < tmp.len) : (i += 1) tmp[n] = if (win[i] == '\\') '/' else win[i];
+    n = @min(n, tmp.len);
+    return std.fmt.bufPrint(buf, "{s}/{s}", .{ game_dir, tmp[0..n] }) catch tmp[0..n];
+}
+
+fn allocFileHandle(of: OpenFile) u32 {
+    var i: usize = 0;
+    while (i < open_files.len) : (i += 1) {
+        if (open_files[i] == null) { open_files[i] = of; return @intCast(i + 1 + 0x400); }
+    }
+    return 0; // INVALID_HANDLE_VALUE
+}
+fn getFileHandle(h: u32) ?*OpenFile {
+    if (h < 0x401 or h > 0x400 + open_files.len) return null;
+    if (open_files[h - 0x401]) |*of| return of;
+    return null;
+}
+
 fn arg(cpu: *Cpu, i: usize) u32 {
     return cpu.mem.rd32(cpu.regs[4] + 4 + @as(u32, @intCast(i * 4)));
 }
@@ -256,7 +291,67 @@ pub fn call(name: []const u8, cpu: *Cpu) Result {
         return r(0, args);
     }
     if (eq(f, "GetStringTypeW") or eq(f, "GetStringTypeA")) return r(1, args);
-    if (eq(f, "GetCPInfo")) {
+    // ---- Arquivos reais (pasta do jogo em LEMON_GAME_DIR) ----
+    if (eq(f, "CreateFileA") or eq(f, "CreateFileW")) {
+        const np = arg(cpu, 0);
+        if (!valid(cpu, np, 1) or game_dir.len == 0) return r(0xFFFF_FFFF, args); // INVALID_HANDLE_VALUE
+        const win = std.mem.sliceTo(cpu.mem.buf[np..], 0);
+        var pbuf: [4200]u8 = undefined;
+        const p = translateWinPath(win, &pbuf);
+        const fh = std.fs.cwd().openFile(p, .{ .mode = .read_only }) catch {
+            std.debug.print("[file] CreateFileA MISS \"{s}\"\n", .{win});
+            return r(0xFFFF_FFFF, args);
+        };
+        const sz = (fh.stat() catch return r(0xFFFF_FFFF, args)).size;
+        const h = allocFileHandle(.{ .file = fh, .size = sz, .pos = 0 });
+        std.debug.print("[file] CreateFileA \"{s}\" -> h=0x{x} size={d}\n", .{ win, h, sz });
+        return r(h, args);
+    }
+    if (eq(f, "ReadFile")) {
+        const h = arg(cpu, 0);
+        const buf = arg(cpu, 1);
+        const want = arg(cpu, 2);
+        const gotp = arg(cpu, 3);
+        const of = getFileHandle(h) orelse { if (valid(cpu, gotp, 4)) wr(cpu, gotp, 0); return r(0, args); };
+        var tmp: [65536]u8 = undefined;
+        const want2 = @min(want, tmp.len);
+        const n = of.file.readAll(tmp[0..want2]) catch 0;
+        if (valid(cpu, buf, n)) @memcpy(cpu.mem.buf[buf .. buf + n], tmp[0..n]);
+        of.pos += n;
+        if (valid(cpu, gotp, 4)) wr(cpu, gotp, @intCast(n));
+        return r(1, args);
+    }
+    if (eq(f, "SetFilePointer")) {
+        const h = arg(cpu, 0);
+        const dist: i32 = @bitCast(arg(cpu, 1));
+        const method = arg(cpu, 3);
+        const of = getFileHandle(h) orelse return r(0xFFFF_FFFF, args);
+        const base: i64 = switch (method) { 1 => @intCast(of.pos), 2 => @intCast(of.size), else => 0 };
+        const np: i64 = base + dist;
+        if (np >= 0) { of.pos = @intCast(np); of.file.seekTo(@intCast(np)) catch {}; }
+        return r(@truncate(@as(u64, @intCast(of.pos))), args);
+    }
+    if (eq(f, "GetFileSize")) {
+        const h = arg(cpu, 0);
+        const highp = arg(cpu, 1);
+        const of = getFileHandle(h) orelse return r(0xFFFF_FFFF, args);
+        if (valid(cpu, highp, 4)) wr(cpu, highp, @truncate(of.size >> 32));
+        return r(@truncate(of.size), args);
+    }
+    if (eq(f, "CloseHandle")) {
+        const h = arg(cpu, 0);
+        if (getFileHandle(h)) |of| { of.file.close(); of.* = undefined; open_files[h - 0x401] = null; }
+        return r(1, args);
+    }
+    if (eq(f, "GetFileAttributesA")) {
+        const np = arg(cpu, 0);
+        if (!valid(cpu, np, 1) or game_dir.len == 0) return r(0xFFFF_FFFF, args);
+        const win = std.mem.sliceTo(cpu.mem.buf[np..], 0);
+        var pbuf: [4200]u8 = undefined;
+        const p = translateWinPath(win, &pbuf);
+        _ = std.fs.cwd().statFile(p) catch return r(0xFFFF_FFFF, args);
+        return r(0x80, args); // FILE_ATTRIBUTE_NORMAL
+    }    if (eq(f, "GetCPInfo")) {
         // Preenche CPINFO para o code page 1252 (ver GetACP). O CRT itera
         // LeadByte[] até o primeiro 0; MaxCharSize=1 é correto p/ 1252.
         const p = arg(cpu, 0);
