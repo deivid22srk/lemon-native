@@ -608,6 +608,15 @@ pub const Cpu = struct {
             .fpu => |f| self.execFpu(f.op, f.modrm, f.mem),
             .jmp => |t| self.eip = t,
             .jecxz => |t| { if (self.regs[1] == 0) self.eip = t; },
+            .loop => |l| {
+                self.regs[1] -%= 1;
+                const take = switch (l.kind) {
+                    0 => self.regs[1] != 0 and !self.zf, // loopne
+                    1 => self.regs[1] != 0 and self.zf, // loope
+                    else => self.regs[1] != 0, // loop
+                };
+                if (take) self.eip = l.target;
+            },
             .call => |t| { self.push(self.eip); self.eip = t; },
             .ret => self.eip = self.pop(),
             .ret_n => |n| { self.eip = self.pop(); self.regs[4] +%= n; },

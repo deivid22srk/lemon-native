@@ -64,6 +64,8 @@ pub const Op = union(enum) {
     jmp: u32,
     /// jecxz rel (salta se ECX == 0)
     jecxz: u32,
+    /// loop/loope/loopne: kind 0=loopne,1=loope,2=loop
+    loop: struct { kind: u8, target: u32 },
     /// call relativo
     call: u32,
     /// ret

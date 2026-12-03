@@ -201,6 +201,12 @@ pub const Lifter = struct {
                 try b.ops.append(a, .{ .jecxz = @intCast(target) });
                 return 2;
             },
+            0xE0, 0xE1, 0xE2 => { // loopne / loope / loop rel8
+                const rel: i8 = @bitCast(try self.read8(off + 1));
+                const target = self.base_va +% @as(u32, @intCast(off)) +% 2 +% @as(u32, @bitCast(@as(i32, rel)));
+                try b.ops.append(a, .{ .loop = .{ .kind = op - 0xE0, .target = @intCast(target) } });
+                return 2;
+            },
             0xE8 => { const rel = try self.read32(off + 1); try b.ops.append(a, .{ .call = self.base_va +% @as(u32, @intCast(off)) +% 5 +% rel }); return 5; },
             0x3D => { const imm = try self.readImm(size16, off + 1); try b.ops.append(a, .{ .cmp_imm = .{ .a = .eax, .imm = imm }, }); return 1 + if (size16) @as(usize, 2) else 4; },
             0xA9 => { const imm = try self.readImm(size16, off + 1); try b.ops.append(a, .{ .bin = .{ .kind = .test_, .dst = .{ .reg = .eax }, .src = .{ .imm = imm }, .w = if (size16) .b16 else .b32 } }); return 1 + if (size16) @as(usize, 2) else 4; }, // test eax, imm32
