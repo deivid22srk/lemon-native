@@ -590,6 +590,20 @@ pub const Cpu = struct {
             },
             .nop => {},
             .muldiv => |m| self.execMulDiv(m.kind, m.src, m.w),
+            .shxd => |s| {
+                const amount: u5 = @intCast(if (s.amount == 0xFE) (self.regs[1] & 31) else (s.amount & 31));
+                if (amount != 0) {
+                    const dstv = self.readOpW(s.dst, .b32);
+                    const srcv = self.readOpW(s.src, .b32);
+                    const inv: u5 = @intCast(32 - @as(u6, amount));
+                    const r: u32 = if (s.left)
+                        (dstv << amount) | (srcv >> inv)
+                    else
+                        (dstv >> amount) | (srcv << inv);
+                    self.writeOpW(s.dst, r, .b32);
+                    self.setFlagsArithW(r, .b32);
+                }
+            },
             .fpu => |f| self.execFpu(f.op, f.modrm, f.mem),
             .jmp => |t| self.eip = t,
             .jecxz => |t| { if (self.regs[1] == 0) self.eip = t; },

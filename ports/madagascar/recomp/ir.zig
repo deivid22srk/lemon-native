@@ -56,6 +56,8 @@ pub const Op = union(enum) {
     fpu: struct { op: u8, modrm: u8, mem: ?Mem = null },
     /// mul/div/imul/idiv (grupo 3): EDX:EAX (ou DX:AX) = produto/divisão.
     muldiv: struct { kind: MulDivKind, src: Operand, w: Width = .b32 },
+    /// shld/shrd: dst = (dst:src) << or >> amount (amount=0xFE usa CL).
+    shxd: struct { left: bool, dst: Operand, src: Operand, amount: u8 },
     /// não faz nada
     nop,
     /// jmp relativo (destino absoluto do guest)

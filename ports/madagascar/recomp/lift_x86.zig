@@ -351,10 +351,20 @@ pub const Lifter = struct {
                     return 2 + md.size;
                 }
                 // imul reg, r/m (0F AF)
-                if (b2 == 0xAF) {
-                    const md = try self.decodeModRM(off + 2);
+                if (b2 == 0xAF) {                    const md = try self.decodeModRM(off + 2);
                     try b.ops.append(a, .{ .bin = .{ .kind = .imul, .dst = .{ .reg = reg32(md.reg_field) }, .src = md.rm } });
                     return 2 + md.size;
+                }
+                // shld/shrd r/m, r, imm8|cl (0F A4/A5/AC/AD)
+                if (b2 == 0xA4 or b2 == 0xA5 or b2 == 0xAC or b2 == 0xAD) {
+                    const md = try self.decodeModRM(off + 2);
+                    const is_left = (b2 == 0xA4 or b2 == 0xA5);
+                    const by_cl = (b2 == 0xA5 or b2 == 0xAD);
+                    const vpos = off + 2 + md.size;
+                    const amount: u8 = if (by_cl) 0xFE else try self.read8(vpos);
+                    const extra: usize = if (by_cl) 0 else 1;
+                    try b.ops.append(a, .{ .shxd = .{ .left = is_left, .dst = md.rm, .src = .{ .reg = reg32(md.reg_field) }, .amount = amount } });
+                    return 2 + md.size + extra;
                 }
                 // setcc r/m8 (0F 90..9F)
                 if (b2 >= 0x90 and b2 <= 0x9F) {
