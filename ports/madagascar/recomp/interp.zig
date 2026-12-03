@@ -17,6 +17,14 @@ pub const Mem = struct {
         if (@as(usize, a) + 4 > self.buf.len) return;
         std.mem.writeInt(u32, self.buf[a..][0..4], v, .little);
     }
+    pub fn rd16(self: Mem, a: u32) u16 {
+        if (@as(usize, a) + 2 > self.buf.len) return 0;
+        return std.mem.readInt(u16, self.buf[a..][0..2], .little);
+    }
+    pub fn wr16(self: Mem, a: u32, v: u16) void {
+        if (@as(usize, a) + 2 > self.buf.len) return;
+        std.mem.writeInt(u16, self.buf[a..][0..2], v, .little);
+    }
 };
 
 pub const Cpu = struct {
@@ -360,9 +368,10 @@ pub const Cpu = struct {
                     0 => self.fpush(loadF(mem.?, self, true)),
                     2 => storeF(mem.?, self, true, self.stGet(0)),
                     3 => { storeF(mem.?, self, true, self.stGet(0)); _ = self.fpop(); },
-                    4 => self.fcw = @truncate(self.mem.rd32(self.eff_addr(mem.?))),
-                    5 => self.mem.wr32(self.eff_addr(mem.?), self.fcw),
-                    7 => self.mem.wr32(self.eff_addr(mem.?), self.fcw),
+                    4 => {}, // fldenv (aprox)
+                    5 => self.fcw = @truncate(self.mem.rd16(self.eff_addr(mem.?))), // fldcw (LEITURA)
+                    6 => {}, // fnstenv
+                    7 => self.mem.wr16(self.eff_addr(mem.?), self.fcw), // fnstcw (ESCRITA)
                     else => {},
                 }
             } else switch (modrm) {
