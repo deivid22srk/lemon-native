@@ -28,6 +28,7 @@ executa **~1.584.700 passos** (antes travava aos 543 mil) e chama **61 imports W
 
 **Evidência:** log do `run-game` (`passos: 1584714 | imports: 61`). O replay fiel do
 pipeline D3D8 continua renderizando (`docs/screenshots/*-madagascar-replay.png`).
+**Cobertura do lifter: 96.8% → 98.1%** (`zig build coverage -- Game.exe 400000`).
 
 ### Bloqueio atual
 A execução para em `0x4f1eec` (`call [edx+0x3c]`): o engine percorre uma lista
