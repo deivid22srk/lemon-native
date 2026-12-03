@@ -101,6 +101,9 @@ pub fn main() !void {
         if (gfx.shadow.Shadow.thunkOf(cpu.eip)) |t| {
             const r = shadow.dispatch(mem, cpu.regs[4], t.kind, t.method);
             if (dbg) std.debug.print("D3D8[{d}] {s}::{s} this=0x{x} ret=0x{x}\n", .{ steps, gfx.com.kindName(t.kind), gfx.com.methodName(t.kind, t.method), cpu.mem.rd32(cpu.regs[4] + 4), r.ret });
+            if (dbg and (std.mem.eql(u8, gfx.com.methodName(t.kind, t.method), "SetRenderState") or std.mem.eql(u8, gfx.com.methodName(t.kind, t.method), "SetTextureStageState") or std.mem.eql(u8, gfx.com.methodName(t.kind, t.method), "CreateVertexBuffer") or std.mem.eql(u8, gfx.com.methodName(t.kind, t.method), "CreateIndexBuffer"))) {
+                std.debug.print("    ARGS a0=0x{x} a1=0x{x} a2=0x{x} a3=0x{x}\n", .{ cpu.mem.rd32(cpu.regs[4] + 8), cpu.mem.rd32(cpu.regs[4] + 12), cpu.mem.rd32(cpu.regs[4] + 16), cpu.mem.rd32(cpu.regs[4] + 20) });
+            }
             cpu.regs[0] = r.ret;
             const ret = cpu.mem.rd32(cpu.regs[4]);
             cpu.regs[4] +%= 4 + @as(u32, r.args) * 4;
@@ -183,6 +186,13 @@ pub fn main() !void {
     }
 
     std.debug.print("passos: {d} | imports chamados: {d} únicos\n", .{ steps, hits.count() });
+    if (shadow.pp_backbuffer_width != 0) {
+        std.debug.print("=== CreateDevice REAL do jogo ===\n", .{});
+        std.debug.print("  BackBuffer: {d}x{d} fmt=0x{x} count={d}\n", .{ shadow.pp_backbuffer_width, shadow.pp_backbuffer_height, shadow.pp_format, shadow.pp_backbuffer_count });
+        std.debug.print("  SwapEffect={d} Windowed={d} AutoDepth={d} DepthFmt=0x{x}\n", .{ shadow.pp_swap_effect, shadow.pp_windowed, shadow.pp_auto_depth, shadow.pp_depth_format });
+        std.debug.print("  Flags=0x{x} Refresh={d} Interval=0x{x}\n", .{ shadow.pp_flags, shadow.pp_refresh, shadow.pp_interval });
+        std.debug.print("  Adapter={d} DevType={d} Behavior=0x{x}\n", .{ shadow.pp_adapter, shadow.pp_devtype, shadow.pp_behavior });
+    }
     std.debug.print("EIP final: 0x{x:0>8} | EAX={x} ESP={x}\n", .{ cpu.eip, cpu.regs[0], cpu.regs[4] });
     std.debug.print("última import: {s}\n", .{last_import});
     std.debug.print("--- imports implementados (top) ---\n", .{});

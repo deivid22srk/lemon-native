@@ -35,6 +35,21 @@ pub const Shadow = struct {
     call_args: [MAX_CALLS]u32 = undefined,
     ncalls: usize = 0,
     arena: std.heap.ArenaAllocator,
+    // Parâmetros reais do CreateDevice do jogo (capturados em runtime).
+    pp_backbuffer_width: u32 = 0,
+    pp_backbuffer_height: u32 = 0,
+    pp_format: u32 = 0,
+    pp_backbuffer_count: u32 = 0,
+    pp_swap_effect: u32 = 0,
+    pp_windowed: u32 = 0,
+    pp_auto_depth: u32 = 0,
+    pp_depth_format: u32 = 0,
+    pp_flags: u32 = 0,
+    pp_refresh: u32 = 0,
+    pp_interval: u32 = 0,
+    pp_adapter: u32 = 0,
+    pp_devtype: u32 = 0,
+    pp_behavior: u32 = 0,
 
     /// Constrói as vtables-sombra na memória do guest. `mem` = buffer do guest.
     pub fn init(ally: std.mem.Allocator, mem: []u8) Shadow {
@@ -127,9 +142,25 @@ pub const Shadow = struct {
                     fillCaps(mem, a(mem, sp, 2));
                 },
                 15 => { // CreateDevice(Adapter,Type,hFocus,BFlags,pPP,ppDevice)
-                    const pp = a(mem, sp, 5);
+                    const pp_params = a(mem, sp, 4); // D3DPRESENT_PARAMETERS*
+                    const pp_dev = a(mem, sp, 5); // IDirect3DDevice8**
                     const dev = self.newObj(mem, .device8);
-                    wr(mem, pp, dev);
+                    wr(mem, pp_dev, dev);
+                    // Captura os parâmetros reais do jogo (backbuffer/formato/modo).
+                    self.pp_backbuffer_width = rd(mem, pp_params + 0x00);
+                    self.pp_backbuffer_height = rd(mem, pp_params + 0x04);
+                    self.pp_format = rd(mem, pp_params + 0x08);
+                    self.pp_backbuffer_count = rd(mem, pp_params + 0x0C);
+                    self.pp_swap_effect = rd(mem, pp_params + 0x14);
+                    self.pp_windowed = rd(mem, pp_params + 0x1C);
+                    self.pp_auto_depth = rd(mem, pp_params + 0x20);
+                    self.pp_depth_format = rd(mem, pp_params + 0x24);
+                    self.pp_flags = rd(mem, pp_params + 0x28);
+                    self.pp_refresh = rd(mem, pp_params + 0x2C);
+                    self.pp_interval = rd(mem, pp_params + 0x30);
+                    self.pp_adapter = a(mem, sp, 0);
+                    self.pp_devtype = a(mem, sp, 1);
+                    self.pp_behavior = a(mem, sp, 3);
                 },
                 else => {},
             },
