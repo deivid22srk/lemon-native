@@ -81,6 +81,49 @@ jobs:
           echo "--- símbolos exportados (arm64) ---"
           readelf --dyn-syms zig-out/android/arm64-v8a/liblemon_madagascar.so | grep -E "lemon_" || true
 
+      # Camada gráfica: DXVK 2.6 (D3D8/D3D9→Vulkan) + SDL2 para aarch64.
+      # Buildada no CI (não versionada — ver third_party/ANDROID-GFX-LIBS.md).
+      - name: Cache DXVK/SDL2 android
+        uses: actions/cache@v4
+        with:
+          path: /opt/lemon-gfx
+          key: dxvk26-sdl2-${{ runner.os }}-${{ hashFiles('third_party/dxvk-android-aarch64.ini', 'scripts/build-dxvk-android.sh') }}
+
+      - name: Instala deps de build (meson nativo + cross)
+        run: sudo apt-get update -y && sudo apt-get install -y meson ninja-build pkg-config glslang-tools
+
+      - name: Compila DXVK 2.6 aarch64 + SDL2 cross
+        run: |
+          if [ ! -f /opt/lemon-gfx/arm64-v8a/libdxvk_d3d8.so ]; then
+            sudo mkdir -p /opt/lemon-gfx /opt/sdl2-android
+            sudo chown -R "$USER" /opt/lemon-gfx /opt/sdl2-android
+            # SDL2 cross
+            git clone --depth 1 --branch release-2.30.9 https://github.com/libsdl-org/SDL /tmp/SDL2
+            cmake -S /tmp/SDL2 -B /tmp/SDL2/build-android \
+              -DCMAKE_TOOLCHAIN_FILE="${{ steps.ndk.outputs.dir }}/build/cmake/android.toolchain.cmake" \
+              -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_INSTALL_PREFIX=/opt/sdl2-android -DSDL_SHARED=ON -DSDL_STATIC=ON -DSDL_TESTS=OFF
+            cmake --build /tmp/SDL2/build-android -j"$(nproc)" && cmake --install /tmp/SDL2/build-android
+            # DXVK 2.6
+            git clone --recursive --depth 1 --branch v2.6 https://github.com/doitsujin/dxvk /tmp/dxvk2
+            export PKG_CONFIG_LIBDIR=/opt/sdl2-android/lib/pkgconfig CFLAGS=-I/opt/sdl2-android/include CXXFLAGS=-I/opt/sdl2-android/include LDFLAGS=-L/opt/sdl2-android/lib
+            sed "s#/opt/ndk/android-ndk-r28b#${{ steps.ndk.outputs.dir }}#" third_party/dxvk-android-aarch64.ini > /tmp/cross.ini
+            meson setup /tmp/dxvk2/build-android --cross-file /tmp/cross.ini --buildtype release -Ddxvk_native_wsi=sdl2
+            ninja -C /tmp/dxvk2/build-android
+            mkdir -p /opt/lemon-gfx/arm64-v8a
+            cp /tmp/dxvk2/build-android/src/d3d8/libdxvk_d3d8.so.0.* /opt/lemon-gfx/arm64-v8a/libdxvk_d3d8.so
+            cp /tmp/dxvk2/build-android/src/d3d9/libdxvk_d3d9.so.0.* /opt/lemon-gfx/arm64-v8a/libdxvk_d3d9.so
+            cp /tmp/dxvk2/build-android/src/dxgi/libdxvk_dxgi.so.0.* /opt/lemon-gfx/arm64-v8a/libdxvk_dxgi.so
+            cp /opt/sdl2-android/lib/libSDL2.so /opt/lemon-gfx/arm64-v8a/libSDL2.so
+            STRIP="${{ steps.ndk.outputs.dir }}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+            for f in /opt/lemon-gfx/arm64-v8a/*.so; do "$STRIP" --strip-unneeded "$f"; done
+          fi
+          file /opt/lemon-gfx/arm64-v8a/*.so
+
+      - name: Empacota libs gráficas no jniLibs
+        run: |
+          GFX_SRC=/opt/lemon-gfx/arm64-v8a GFX_DST=app/app/src/main/jniLibs/arm64-v8a bash scripts/package-android-gfx.sh
+
       - name: Gradle build (debug APK)
         working-directory: app
         run: |
