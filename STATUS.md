@@ -33,6 +33,11 @@ pipeline D3D8 continua renderizando (`docs/screenshots/*-madagascar-replay.png`)
 A execução para num `call [edx+0x3c]` (`0x4f1eec`) — um objeto do engine cuja vtable
 ainda contém um ponteiro nulo. É mais init da RenderWare a destravar (incremental).
 
+### ⚠️ Nota de ambiente (disco)
+O volume `/workspaces` (loop de 32 GB) enche com o `.zig-cache`. Use
+`ZIG_LOCAL_CACHE_DIR=/tmp/zig-local-cache ZIG_GLOBAL_CACHE_DIR=/tmp/zig-global-cache`
+(ou `scripts/zig.sh`) — `/tmp` tem ~100 GB.
+
 ---
 
 ## 2026-12-03 — M7: **o JOGO executa o pipeline D3D8 completo** (199 chamadas reais) 🎯🎯
